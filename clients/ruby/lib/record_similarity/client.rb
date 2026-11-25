@@ -8,10 +8,12 @@ module RecordSimilarity
   # The record-similarity API. One client per process is enough: it builds its transport and invoker when it is made
   # (the channel itself connects on first use), and both are thread-safe, so the client is too.
   #
-  # Every call takes the keywords `deadline:`, `metadata:`, and `retries:` described on {Invoker#unary}. Wherever a
-  # method takes a record or a menu item, it accepts a {Record} or a Hash with the keys `Record.new` takes, written as
-  # symbols or strings at the top level.
+  # Every call takes the keywords `deadline:`, `metadata:`, and `retries:`, as {Invoker#unary} does. Wherever a method
+  # takes a record or a menu item, it accepts a {Record} or a Hash with the keys `Record.new` takes, written as symbols
+  # or strings at the top level.
   class Client
+    # @example A client for one server, with a longer default deadline
+    #   client = RecordSimilarity::Client.new(address: "similarity.internal:50051", deadlines: { default: 10 })
     # @param config [Configuration] the configuration to start from
     # @param overrides [Hash{Symbol => Object}] settings to change for this client, as for {Configuration#with}
     # @raise [ConfigurationError] when an override is not a setting or the result is refused
@@ -30,6 +32,9 @@ module RecordSimilarity
     # @param mode [Symbol] `:enforce`, `:dry_run`, or `:force`
     # @param threshold [Float, nil] replaces the server's similarity threshold for this call, sent only when given
     # @param return_vector [Boolean] whether the response carries the record's composite vector
+    # @param deadline [:default, Numeric, Time, nil] the configured default, seconds from now, an instant, or none
+    # @param metadata [Hash] headers for this call, over those of the configuration and its provider
+    # @param retries [Boolean] whether this call may be retried at all
     # @return [Evaluation] the verdict
     # @raise [ArgumentError] for an unknown mode or a Hash with an unknown key
     # @raise [InvalidArgument] for a record that does not fit the schema, or a mode the server does not know
@@ -54,10 +59,14 @@ module RecordSimilarity
     # @param brand_id [String, nil] only records of this brand, sent only when given
     # @param limit [Integer, nil] how many neighbors, sent only when given (the server defaults to 10)
     # @param min_similarity [Float, nil] the lowest similarity returned, sent only when given
+    # @param deadline [:default, Numeric, Time, nil] the configured default, seconds from now, an instant, or none
+    # @param metadata [Hash] headers for this call, over those of the configuration and its provider
+    # @param retries [Boolean] whether this call may be retried at all
     # @return [Array<Neighbor>] the neighbors
     # @raise [ArgumentError] unless exactly one of `id:` and `record:` is given, before anything is sent
     # @raise [NotFound] when `id:` names no stored record
-    # @raise [InvalidArgument] for a record that does not fit the schema
+    # @raise [InvalidArgument] for a record that does not fit the schema, a `limit` above 100, or a `min_similarity`
+    #   outside [-1, 1]
     # @raise [Overloaded] when the embedding queue is full
     # @raise [Unavailable] when the vector store cannot be reached
     # @raise [DeadlineExceeded] when the deadline could not be met
@@ -78,6 +87,9 @@ module RecordSimilarity
     #   client.delete("8841207", brand_id: "5512") # => true
     # @param id [String] the record's id
     # @param brand_id [String, nil] the record's brand, which a record stored under one requires
+    # @param deadline [:default, Numeric, Time, nil] the configured default, seconds from now, an instant, or none
+    # @param metadata [Hash] headers for this call, over those of the configuration and its provider
+    # @param retries [Boolean] whether this call may be retried at all
     # @return [Boolean] whether there was a record to delete
     # @raise [FailedPrecondition] when the record is stored under a brand the request does not name
     # @raise [Conflict] when another writer kept changing the record
@@ -89,8 +101,8 @@ module RecordSimilarity
       @invoker.unary(:records, :delete, request, **).deleted
     end
 
-    # Finds the stored records a menu item describes, best first, and says whether the best is the same product.
-    # Nothing is stored. The menu item must not carry an `id` or a `brand_id`; the server refuses one that does.
+    # Finds the stored records a menu item describes, best first, and says whether the best is the same product. Nothing
+    # is stored. The menu item must not carry an `id` or a `brand_id`; the server refuses one that does.
     #
     # @example
     #   result = client.match({ fields: { name: "Gummies 10pk" } }, limit: 3)
@@ -99,6 +111,9 @@ module RecordSimilarity
     # @param limit [Integer, nil] how many candidates, sent only when given (the server defaults to 5)
     # @param brand_id [String, nil] only consider records of this brand, sent only when given
     # @param threshold [Float, nil] replaces the server's match threshold, sent only when given
+    # @param deadline [:default, Numeric, Time, nil] the configured default, seconds from now, an instant, or none
+    # @param metadata [Hash] headers for this call, over those of the configuration and its provider
+    # @param retries [Boolean] whether this call may be retried at all
     # @return [MatchResult] the candidates and the decision
     # @raise [ArgumentError] for a Hash with an unknown key
     # @raise [InvalidArgument] for a menu item that does not fit the schema or carries an id or brand, a limit above
@@ -118,6 +133,9 @@ module RecordSimilarity
     #
     # @example
     #   client.describe.model_fingerprint
+    # @param deadline [:default, Numeric, Time, nil] the configured default, seconds from now, an instant, or none
+    # @param metadata [Hash] headers for this call, over those of the configuration and its provider
+    # @param retries [Boolean] whether this call may be retried at all
     # @return [Description] the server's description
     # @raise [Unavailable] when the server cannot be reached
     # @raise [DeadlineExceeded] when the deadline could not be met
@@ -127,6 +145,8 @@ module RecordSimilarity
 
     # Closes the channel. A later call opens a new one.
     #
+    # @example
+    #   client.close
     # @return [nil]
     def close
       @transport.close

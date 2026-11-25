@@ -109,4 +109,15 @@ RSpec.describe RecordSimilarity::Client do
     expect(RecordSimilarity.client).not_to equal(first)
     RecordSimilarity.reset!
   end
+
+  it "passes deadline, metadata, and retries through to the invoker" do
+    server = serve { |s| s.describe.fail_with(GRPC::Unavailable, times: 1).then_answer(description_pb) }
+    client = client_for(server)
+    expect { client.describe(retries: false) }.to raise_error(RecordSimilarity::Unavailable)
+    expect(server.received.size).to eq(1)
+    client.describe(metadata: { "X-Call" => "yes" }, deadline: 3)
+    expect(server.received.last.last).to include("x-call" => "yes")
+    slow = serve { |s| s.describe.answer(description_pb, sleep: 1) }
+    expect { client_for(slow).describe(deadline: 0.1, retries: false) }.to raise_error(RecordSimilarity::DeadlineExceeded)
+  end
 end

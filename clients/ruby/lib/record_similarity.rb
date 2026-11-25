@@ -34,8 +34,13 @@ module RecordSimilarity
       @configuration ||= Configuration.from_env.validate!.freeze
     end
 
-    # @return [Client] one client for the current configuration, made on first use and again when the configuration
-    #   object changes
+    # Returns the process's client, made on first use from the current configuration and made again when the
+    # configuration object changes. Safe to call from any thread.
+    #
+    # @example
+    #   RecordSimilarity.client.describe
+    # @return [Client] one client for the current configuration
+    # @raise [ConfigurationError] when the configuration, or an environment variable it reads, is refused
     def client
       config = configuration
       CLIENT_LOCK.synchronize do
@@ -45,8 +50,7 @@ module RecordSimilarity
       end
     end
 
-    # Forgets the configuration, and closes the client built from it, so the next use starts again from the
-    # environment.
+    # Forgets the configuration, and closes the client built from it, so the next use starts again from the environment.
     #
     # @return [void]
     def reset!
