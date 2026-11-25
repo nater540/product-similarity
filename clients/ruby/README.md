@@ -80,25 +80,28 @@ The environment variables are read first, so the block and a client's own settin
 The deadlines are 2 seconds for the calls that embed or write (`evaluate`, `find_similar`, `delete`, `match`) and for
 `describe`, 1 second for the `Quantities` calls (`compare`, `convert`, `list_units`, `parse`) and for `health`, and 5
 seconds (`default`) for a call given none of its own. `import` has none, because one stream can carry a whole catalog.
-A deadline covers a whole call, its retries included.
 
 The retry policy sends a call at most 3 times (`max_attempts`), waiting a random time up to 0.05 seconds before the
 second attempt and up to twice as long before each attempt after that, never more than 1 second (`initial_backoff`,
 `multiplier`, `max_backoff`, and `jitter: :full`; `:equal` and `:none` are the other jitters). Only
 `resource_exhausted`, `unavailable`, `aborted`, and `deadline_exceeded` are tried again (`retryable_codes`), and only
 while the call's deadline leaves time for another attempt. An import and a health check are never retried, and
-`disabled_for: [:evaluate]` turns retries off for the calls it names.
+`disabled_for: [:evaluate]` turns retries off for the calls it names. A deadline covers a whole call, its retries
+included, except that `parse` with more texts than `parse_batch_size` sends them in several calls and gives each call
+the deadline.
 
-Every call also takes three keywords of its own: `deadline:` (`:default` for the configured one, seconds from now, a
-`Time`, or `nil` for none), `metadata:` (headers over the configured ones), and `retries:` (`false` to send it once).
+Every call takes the keywords `deadline:` (`:default` for the configured one, seconds from now, a `Time`, or `nil` for
+none) and `metadata:` (headers over the configured ones). The calls that may be retried, which are every call but
+`import`, `import_file`, and those of the health service, also take `retries:` (`false` to send it once).
 
 ## Calls
 
 Each example here is a call that `spec/integration/server_spec.rb` makes against a real server (`just
-ruby-integration` from the repository's root), which starts empty and serves `config.example.toml`. A record or a
-menu item is a `RecordSimilarity::Record` or a Hash with the keys `Record.new` takes (`id`, `brand_id`, `fields`,
-`quantities`), and a quantity is a `RecordSimilarity::Quantity` or a Hash with `value` and `unit`, or `min`, `max`,
-and `unit`. Every answer is an immutable value (`Data`) with predicates such as `accepted?`.
+ruby-integration` from the repository's root), which starts empty and serves `config.example.toml`. Where `evaluate`,
+`find_similar`, or `match` takes a record or a menu item, it is a `RecordSimilarity::Record` or a Hash with the keys
+`Record.new` takes (`id`, `brand_id`, `fields`, `quantities`); `import` reads a Hash differently, as below. A
+quantity is a `RecordSimilarity::Quantity` or a Hash with `value` and `unit`, or `min`, `max`, and `unit`. Every
+answer is an immutable value (`Data`) with predicates such as `accepted?`.
 
 ```ruby
 client = RecordSimilarity.client
@@ -160,7 +163,11 @@ client.find_similar(record: cartridge.slice(:fields, :quantities), brand_id: "br
 
 `import` creates the records the server does not hold yet, as one stream, and leaves one that is stored exactly as it
 is, so it is safe to run twice. It reads the records lazily, hands each answer to the block as it arrives, and returns
-the counts. It is never retried, because a stream cannot be replayed.
+the counts. It is never retried, because a stream cannot be replayed. It takes a `RecordSimilarity::Record`, a
+`RecordSimilarity::ImportRecord` (a record with the anchor to store with it), or a Hash that is one line of the export
+format (`id`, `brand_id`, `record`, and optionally `anchor`, as `import_file` reads below). A Hash shaped like a record
+is refused, because `fields` is not a key of an export line, so records held as Hashes are made into `Record`s first,
+as here.
 
 ```ruby
 records = %w[sku-1 sku-2 sku-3].map { |id| RecordSimilarity::Record.new(**cartridge, id:) }
@@ -211,8 +218,9 @@ client.quantities.units.find { |unit| unit.spellings.include?("g") }.base_unit #
 Units that do not measure the same thing are an answer, a `Conversion` with no `converted`, and not an error.
 
 The health service answers liveness (the process runs) and readiness (the model and the store are working). `live?`
-and `ready?` return `false` for any failure and never raise; `status` returns `:serving`, `:not_serving`,
-`:service_unknown`, or `:unknown`.
+and `ready?` return `false` for any call that fails, such as one the server does not answer, rather than raising (an
+error before the call, such as `RecordSimilarity::ForkError`, is still raised); `status` returns `:serving`,
+`:not_serving`, `:service_unknown`, or `:unknown`.
 
 ```ruby
 client.health.live?               # => true
@@ -234,7 +242,9 @@ client.delete("sku-1", brand_id: "brand-1") # => false
 Every error the gem raises on purpose is a `RecordSimilarity::Error`. An error the server answered with is a
 `RecordSimilarity::CallError`, which keeps the status's `code` (such as `:resource_exhausted`), the server's
 `details`, its trailing `metadata`, and how many `attempts` were made, and says whether the same request may succeed
-when it is sent again (`retryable?`). Nothing is written when an error is returned.
+when it is sent again (`retryable?`). Nothing is written when the server answers with an error. A deadline that ran
+out on the caller's side is the exception: the request may have been written before it was given up, as the
+`DeadlineExceeded` and `Canceled` rows say.
 
 | Class | Status | When | What to do |
 |---|---|---|---|
@@ -242,7 +252,7 @@ when it is sent again (`retryable?`). Nothing is written when an error is return
 | `NotFound` | `NOT_FOUND` | `find_similar` was given an id that is not stored. | |
 | `FailedPrecondition` | `FAILED_PRECONDITION` | The stored record belongs to a brand the request does not name (another, or none), or was written under another model or field set. | Send the record's brand, or re-index. |
 | `Overloaded` | `RESOURCE_EXHAUSTED` | The server's embedding queue is full. | Retried with backoff; if it is raised, the attempts ran out. |
-| `DeadlineExceeded` | `DEADLINE_EXCEEDED` | The server could tell the deadline would not be met, and embedded nothing for the request. | Retried with backoff, as for a full queue, while the deadline leaves time. |
+| `DeadlineExceeded` | `DEADLINE_EXCEEDED` | Either the server could tell the deadline would not be met, and embedded nothing for the request, or the deadline ran out while the client waited, which `grpc` reports in the same way; then a write may already have been stored. | Retried with backoff, as for a full queue, while the deadline leaves time. When it is raised, send the same request again: a write that was stored is judged against itself and not stored twice. |
 | `Conflict` | `ABORTED` | Another writer changed the record each time the request judged it and went to write. | Retried; send the request again as it is. |
 | `Unavailable` | `UNAVAILABLE` | The server or its vector store cannot be reached. | Retried with backoff. |
 | `Canceled` | `CANCELLED` | The call ended before it was answered, because its deadline ran out or the caller hung up. A write may or may not have been stored. | Send the same request again; it is not retried for you. |

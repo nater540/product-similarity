@@ -59,8 +59,10 @@ module RecordSimilarity
     def retryable? = true
   end
 
-  # `DEADLINE_EXCEEDED`: the server could tell the request's deadline would not be met, and embedded nothing for it.
-  # Retry with backoff, as for a full queue.
+  # `DEADLINE_EXCEEDED`: either the server could tell the request's deadline would not be met, and embedded nothing for
+  # it, or the deadline ran out while the client waited, which grpc reports in the same way and after which a write may
+  # already have been stored. Retry with backoff, as for a full queue; sending the same request again is safe, since a
+  # write that was stored is judged against itself and not stored twice.
   class DeadlineExceeded < CallError
     # @return [Boolean] true
     def retryable? = true

@@ -75,7 +75,8 @@ RSpec.describe "The client against a real server", :integration, order: :defined
   end
 
   it "refuses a write that names a brand other than the one the record is stored under" do
-    expect { client.evaluate(cartridge.merge(brand_id: "brand-2")) }.to raise_error(RecordSimilarity::FailedPrecondition)
+    expect { client.evaluate(cartridge.merge(brand_id: "brand-2")) }
+      .to raise_error(RecordSimilarity::FailedPrecondition)
   end
 
   it "imports three records, creating the two that are new and leaving the stored one exactly as it was" do
