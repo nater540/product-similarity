@@ -114,6 +114,43 @@ RSpec.describe RecordSimilarity::Invoker do
     expect(out.string).not_to include("scripted failure")
   end
 
+  describe "the deadline with an injected clock" do
+    # A clock the sleeper advances: `sleeps` is what was asked, `overshoot` how much longer each sleep really took.
+    def timed_invoker(server, overshoot: 0.0, **retry_overrides)
+      time = 0.0
+      sleeps = []
+      events = []
+      sleeper = lambda { |seconds|
+        sleeps << seconds
+        time += seconds + overshoot
+      }
+      config = config_for(server, retry_policy: { jitter: :none, max_attempts: 5, initial_backoff: 0.25,
+                                                  multiplier: 1.0, **retry_overrides },
+                                  instrumentation: [events.method(:push)])
+      invoker = described_class.new(config, RecordSimilarity::Transport.new(config), clock: ->(_id) { time }, sleeper:)
+      [invoker, sleeps, events]
+    end
+
+    it "does not take a wait that ends exactly at the deadline" do
+      server = serve { |s| s.describe.fail_with(GRPC::Unavailable, times: 5) }
+      invoker, sleeps, events = timed_invoker(server)
+      expect { invoker.unary(:records, :describe, describe_request, deadline: 0.5) }
+        .to raise_error(RecordSimilarity::Unavailable) { |error| expect(error.attempts).to eq(2) }
+      expect(sleeps).to eq([0.25])
+      expect(events.map(&:retrying)).to eq([true, false])
+    end
+
+    it "starts no attempt when the sleeper overshoots the deadline, and reports no retry that did not happen" do
+      server = serve { |s| s.describe.fail_with(GRPC::Unavailable, times: 5) }
+      invoker, sleeps, events = timed_invoker(server, overshoot: 0.2)
+      expect { invoker.unary(:records, :describe, describe_request, deadline: 0.4) }
+        .to raise_error(RecordSimilarity::Unavailable) { |error| expect(error.attempts).to eq(1) }
+      expect(sleeps).to eq([0.25])
+      expect(server.received.size).to eq(1)
+      expect(events.map { |e| [e.attempt, e.retrying] }).to eq([[1, false]])
+    end
+  end
+
   describe "backoff jitter" do
     def waits(jitter, random)
       server = serve { |s| s.describe.fail_with(GRPC::Unavailable, times: 2).then_answer(description_pb) }

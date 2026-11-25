@@ -22,6 +22,9 @@ module RecordSimilarity
 
     # Calls a unary method, retrying what the policy allows within one deadline.
     #
+    # An attempt's event is published after the wait that follows it, so that `retrying` is true only when another
+    # attempt really starts; its `duration_s` still covers the attempt alone.
+    #
     # @param service [Symbol] `:records`, `:quantities`, or `:health`
     # @param method [Symbol] the stub's method, such as `:describe`
     # @param request [Object] the protobuf request
@@ -40,12 +43,14 @@ module RecordSimilarity
           response = stub.public_send(method, request, deadline: grpc_deadline(limit), metadata: headers)
         rescue GRPC::BadStatus => e
           error = Errors.from_grpc(e, attempts: attempt)
+          ended = now
           wait = retry_wait(method, error, attempt, limit, retries)
-          publish(service:, method:, attempt:, started:, status: error.code, retrying: !wait.nil?)
-          raise error unless wait
-
-          log_retry(method, attempt, error.code, wait)
-          @sleeper.call(wait)
+          log_retry(method, attempt, error.code, wait) if wait
+          @sleeper.call(wait) if wait
+          # Decided after the sleep, so an overshoot past the deadline never leaves an event claiming a retry.
+          retrying = !wait.nil? && !(limit && now >= limit)
+          publish(service:, method:, attempt:, started:, ended:, status: error.code, retrying:)
+          raise error unless retrying
         else
           publish(service:, method:, attempt:, started:, status: :ok, retrying: false)
           return response
@@ -121,8 +126,8 @@ module RecordSimilarity
       end
     end
 
-    def publish(service:, method:, attempt:, started:, status:, retrying:)
-      event = CallEvent.new(service:, method:, attempt:, duration_s: (now - started).to_f, status:, retrying:)
+    def publish(service:, method:, attempt:, started:, status:, retrying:, ended: now)
+      event = CallEvent.new(service:, method:, attempt:, duration_s: (ended - started).to_f, status:, retrying:)
       Instrumentation.publish(@config.instrumentation, event, logger: @config.logger)
     end
 
