@@ -3,6 +3,7 @@ require_relative "record_similarity/proto"
 require_relative "record_similarity/errors"
 require_relative "record_similarity/configuration"
 require_relative "record_similarity/values"
+require_relative "record_similarity/results"
 require_relative "record_similarity/wire"
 
 # A client for the record-similarity gRPC server.

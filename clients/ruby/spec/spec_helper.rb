@@ -4,6 +4,8 @@ require "record_similarity"
 require "record_similarity/tasks/proto"
 require "record_similarity/tasks/prose"
 
+Dir[File.join(__dir__, "support", "*.rb")].each { |file| require file }
+
 module TmpFiles
   # Writes `text` to a temporary file that is removed after the example.
   #
