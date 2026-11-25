@@ -318,3 +318,15 @@ The gem is developed in this directory with Ruby 3.4.13 (`.ruby-version`). From 
   change.
 - `just ruby-integration` starts a server that keeps nothing in memory, runs the specs tagged `integration` against
   it, and stops it. It needs the model: `just fetch-model`, then `just export-onnx`.
+
+## Releasing
+
+A release is a version tag. Raise `VERSION` in `lib/record_similarity/version.rb`, commit it, tag that commit
+`ruby-client-vX.Y.Z` (the version with the prefix), and push the tag. The workflow `ruby-client-release.yml` runs only
+for tags that start with `ruby-client-v`, so the other components' tags never trigger it. It runs the same checks as
+CI (`bundle exec rake`), then `rake "release:check_tag[TAG]"`, which fails the run unless the tag is exactly
+`ruby-client-v` plus `VERSION`, so a tag cannot publish a gem that says another version. Only then does it build the
+gem and push it to `https://rubygems.pkg.github.com/<repository owner>`, with the workflow's own `GITHUB_TOKEN`
+(`packages: write`); the gemspec's `allowed_push_host` makes a push to any other host fail instead of publishing
+somewhere unintended. A version that was already published cannot be pushed again, so a mistake is fixed with a new
+version.

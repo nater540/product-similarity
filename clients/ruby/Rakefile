@@ -5,6 +5,7 @@ require "fileutils"
 $LOAD_PATH.unshift File.expand_path("lib", __dir__)
 require "record_similarity/tasks/proto"
 require "record_similarity/tasks/prose"
+require "record_similarity/tasks/release"
 
 RSpec::Core::RakeTask.new(:spec) { |t| t.rspec_opts = "--tag ~integration" }
 RuboCop::RakeTask.new
@@ -30,6 +31,13 @@ namespace :lint do
     paths = RecordSimilarity::Tasks::Prose::DEFAULT_PATHS + ENV.fetch("PATHS", "").split(",").map(&:strip)
     findings = RecordSimilarity::Tasks::Prose.check(paths)
     abort findings.join("\n") unless findings.empty?
+  end
+end
+
+namespace :release do
+  desc "Fail unless TAG is ruby-client-v plus the gem's version"
+  task :check_tag, [:tag] do |_task, args|
+    RecordSimilarity::Tasks::Release.check_tag(args.fetch(:tag))
   end
 end
 

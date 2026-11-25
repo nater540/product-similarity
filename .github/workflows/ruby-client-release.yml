@@ -1,0 +1,34 @@
+name: ruby client release
+
+# Only a pushed tag of this component publishes; the tag's version is checked against `version.rb` before anything is built.
+on:
+  push:
+    tags: ["ruby-client-v*"]
+
+jobs:
+  publish:
+    name: publish to GitHub Packages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    defaults:
+      run:
+        working-directory: clients/ruby
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true
+          working-directory: clients/ruby
+      - run: bundle exec rake
+      - run: bundle exec rake "release:check_tag[${{ github.ref_name }}]"
+      - run: gem build record_similarity.gemspec
+      # The credentials file must be mode 0600 or `gem push` ignores it; the token is written by printf and never echoed.
+      - name: write gem credentials
+        run: |
+          mkdir -p ~/.gem
+          printf -- '---\n:github: Bearer %s\n' "${{ secrets.GITHUB_TOKEN }}" > ~/.gem/credentials
+          chmod 0600 ~/.gem/credentials
+      # The host comes from the repository owner so the workflow follows a move; the gemspec's `allowed_push_host` makes a push elsewhere fail.
+      - run: gem push --key github --host "https://rubygems.pkg.github.com/${{ github.repository_owner }}" record_similarity-*.gem

@@ -3,6 +3,7 @@ require "tempfile"
 require "record_similarity"
 require "record_similarity/tasks/proto"
 require "record_similarity/tasks/prose"
+require "record_similarity/tasks/release"
 
 Dir[File.join(__dir__, "support", "*.rb")].each { |file| require file }
 
