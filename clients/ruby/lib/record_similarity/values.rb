@@ -3,11 +3,20 @@ module RecordSimilarity
   module Normalize
     module_function
 
+    # Names a refused value by its class, so that a message never carries a record's text or brand.
+    #
+    # @param value [Object] the refused value
+    # @return [String] its class with an article, such as `an Array`
+    def a(value)
+      name = value.class.name
+      "#{name.match?(/\A[AEIOU]/) ? 'an' : 'a'} #{name}"
+    end
+
     # @param value [Object] an amount
     # @return [Float] the amount as a `Float`
     # @raise [ArgumentError] when it is not an `Integer`, `Float`, `Rational`, or other `Numeric` that converts
     def amount(value)
-      raise ArgumentError, "a quantity amount must be a number, got #{value.inspect}" unless value.is_a?(Numeric)
+      raise ArgumentError, "a quantity amount must be a number, got #{a(value)}" unless value.is_a?(Numeric)
 
       value.to_f
     end
@@ -19,7 +28,7 @@ module RecordSimilarity
     def optional_string(name, value)
       return value if value.nil? || value.is_a?(String)
 
-      raise ArgumentError, "#{name} must be nil or a String, got #{value.inspect}"
+      raise ArgumentError, "#{name} must be nil or a String, got #{a(value)}"
     end
 
     # @param fields [Hash{String, Symbol => String, nil}] text fields by name
@@ -28,7 +37,7 @@ module RecordSimilarity
     def fields(fields)
       fields.each_with_object({}) do |(name, value), out|
         next if value.nil?
-        raise ArgumentError, "field `#{name}` must be a String, got #{value.inspect}" unless value.is_a?(String)
+        raise ArgumentError, "field `#{name}` must be a String, got #{a(value)}" unless value.is_a?(String)
 
         out[name.to_s] = value
       end.freeze
@@ -58,7 +67,7 @@ module RecordSimilarity
     # @param unit [String] the unit
     # @raise [ArgumentError] when an amount is not a number or the unit is not a string
     def initialize(min:, max:, unit:)
-      raise ArgumentError, "a quantity unit must be a String, got #{unit.inspect}" unless unit.is_a?(String)
+      raise ArgumentError, "a quantity unit must be a String, got #{Normalize.a(unit)}" unless unit.is_a?(String)
 
       super(min: Normalize.amount(min), max: Normalize.amount(max), unit:)
     end
@@ -84,7 +93,7 @@ module RecordSimilarity
     # @raise [ArgumentError] when it is neither, the hash is of any other shape, or an amount or unit is refused
     def self.coerce(value)
       return value if value.is_a?(Quantity)
-      raise ArgumentError, "a quantity must be a Quantity or a Hash, got #{value.inspect}" unless value.is_a?(Hash)
+      raise ArgumentError, "a quantity must be a Quantity or a Hash, got #{Normalize.a(value)}" unless value.is_a?(Hash)
 
       hash = value.transform_keys(&:to_s)
       return single(hash["value"], hash["unit"]) if shape?(hash, %w[value unit])
@@ -158,6 +167,14 @@ module RecordSimilarity
   ImportRecord = Data.define(:record, :anchor) do
     # @param record [Record] the record to create
     # @param anchor [Original, nil] the anchor to store with it
-    def initialize(record:, anchor: nil) = super
+    # @raise [ArgumentError] when the record is not a {Record}, or the anchor is neither `nil` nor an {Original}
+    def initialize(record:, anchor: nil)
+      raise ArgumentError, "record: must be a Record, got #{Normalize.a(record)}" unless record.is_a?(Record)
+      unless anchor.nil? || anchor.is_a?(Original)
+        raise ArgumentError, "anchor: must be nil or an Original, got #{Normalize.a(anchor)}"
+      end
+
+      super
+    end
   end
 end

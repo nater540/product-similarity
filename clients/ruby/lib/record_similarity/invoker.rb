@@ -32,6 +32,7 @@ module RecordSimilarity
     # @param metadata [Hash] headers for this call, over those of the configuration and its provider
     # @param retries [Boolean] whether this call may be retried at all
     # @return [Object] the protobuf response
+    # @raise [ArgumentError] for a per-call metadata key that starts with `grpc-`, before anything is sent
     # @raise [CallError] when the call fails for good
     def unary(service, method, request, deadline: :default, metadata: {}, retries: true)
       stub, headers, limit = prepare(service, method, deadline, metadata)
@@ -63,6 +64,7 @@ module RecordSimilarity
     # @param deadline [:default, Numeric, Time, nil] as for {#unary}
     # @param metadata [Hash] headers for this call
     # @return [Enumerator] the responses
+    # @raise [ArgumentError] for a per-call metadata key that starts with `grpc-`, before anything is sent
     def stream(service, method, requests, deadline: :default, metadata: {})
       stub, headers, limit = prepare(service, method, deadline, metadata)
       Enumerator.new do |out|
@@ -99,13 +101,26 @@ module RecordSimilarity
 
     def headers_for(method, call_metadata)
       provided = @config.metadata_provider&.call(method) || {}
-      [@config.metadata, provided, call_metadata].map { |h| h.transform_keys { |k| k.to_s.downcase } }.reduce(:merge)
+      [@config.metadata, provided].map { |h| h.transform_keys { |k| k.to_s.downcase } }.push(own(call_metadata))
+                                  .reduce(:merge)
     end
 
-    # Health calls are the stub's `check`, and their deadline is the health one.
+    # The call's own headers, in lower case. A `grpc-` key is refused here, as the configuration refuses one, because
+    # gRPC would otherwise fail the call with a status that hides the cause.
+    def own(call_metadata)
+      headers = call_metadata.transform_keys { |k| k.to_s.downcase }
+      reserved = headers.keys.find { |key| key.start_with?("grpc-") }
+      raise ArgumentError, "metadata key #{reserved.inspect} is reserved by gRPC" if reserved
+
+      headers
+    end
+
+    # The name a call has in {Deadlines} and `RetryPolicy#disabled_for`: health calls are the stub's `check`.
+    def call_name(method) = method == :check ? :health : method
+
     def limit_for(method, deadline)
       seconds = case deadline
-                when :default then @config.deadlines.for(method == :check ? :health : method)
+                when :default then @config.deadlines.for(call_name(method))
                 when Time then deadline - Time.now
                 else deadline
                 end
@@ -117,7 +132,7 @@ module RecordSimilarity
     # @return [Float, nil] the seconds to wait before another attempt, nil when there will be none
     def retry_wait(method, error, attempt, limit, retries)
       policy = @config.retry_policy
-      return unless retries && policy.retries?(method) && policy.retryable_codes.include?(error.code) &&
+      return unless retries && policy.retries?(call_name(method)) && policy.retryable_codes.include?(error.code) &&
                     attempt < policy.max_attempts
 
       wait = jittered(policy, [policy.max_backoff, policy.initial_backoff * (policy.multiplier**(attempt - 1))].min)
@@ -138,8 +153,8 @@ module RecordSimilarity
     end
 
     def log_retry(method, attempt, status, wait)
-      @config.logger&.warn("record_similarity retry method=#{method} attempt=#{attempt} status=#{status} " \
-                           "wait_s=#{wait.round(4)}")
+      fields = ["method=#{method}", "attempt=#{attempt}", "status=#{status}", "wait_s=#{wait.round(4)}"]
+      @config.logger&.warn("record_similarity retry #{fields.join(' ')}")
     end
   end
 end

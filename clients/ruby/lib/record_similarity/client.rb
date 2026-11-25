@@ -13,9 +13,10 @@ module RecordSimilarity
   # The record-similarity API. One client per process is enough: it builds its transport and invoker when it is made
   # (the channel itself connects on first use), and both are thread-safe, so the client is too.
   #
-  # Every call takes the keywords `deadline:`, `metadata:`, and `retries:`, as {Invoker#unary} does. Wherever a method
-  # takes a record or a menu item, it accepts a {Record} or a Hash with the keys `Record.new` takes, written as symbols
-  # or strings at the top level.
+  # Every call takes the keywords `deadline:` and `metadata:`. The calls that may be retried, which are every call but
+  # `import`, `import_file`, and those of the health service, also take `retries:` (`false` to send it once). Wherever a
+  # method takes a record or a menu item, it accepts a {Record} or a Hash with the keys `Record.new` takes, written as
+  # symbols or strings at the top level.
   class Client
     # @example A client for one server, with a longer default deadline
     #   client = RecordSimilarity::Client.new(address: "similarity.internal:50051", deadlines: { default: 10 })
@@ -167,6 +168,8 @@ module RecordSimilarity
     # @return [ImportSummary] the counts
     # @raise [ArgumentError] for an item of another kind, or a Hash that is not an export line, when the stream reaches
     #   it; the stream ends there, and the server keeps what it was already given
+    # @raise [StandardError] whatever the Enumerable raises while it is read (an `IOError` from a database cursor, say),
+    #   unchanged; the stream ends there too, and the server keeps what it was already given
     # @raise [Unavailable] when the server or its vector store cannot be reached
     # @raise [DeadlineExceeded] when the deadline could not be met
     def import(records, deadline: :default, metadata: {}, &)
@@ -239,8 +242,9 @@ module RecordSimilarity
     EXPORT_KEYS = %w[id brand_id record anchor].freeze
     private_constant :EXPORT_KEYS
 
-    # The request side of an import. gRPC reads it on its own thread and would bury an ArgumentError as UnknownStatus,
-    # so a refusal ends the stream and is kept in `state` for the caller's thread; `state[:stopped]` ends it early.
+    # The request side of an import. gRPC reads it on its own thread and would bury any error raised there (a refusal,
+    # or one from the caller's Enumerable) as UnknownStatus, so the error ends the stream and is kept in `state` to be
+    # raised unchanged on the caller's thread; `state[:stopped]` ends it early.
     def import_requests(records, state)
       Enumerator.new do |out|
         records.each_with_index do |item, index|
@@ -248,7 +252,7 @@ module RecordSimilarity
 
           out << import_request(item, index)
         end
-      rescue ArgumentError => e
+      rescue StandardError => e
         state[:refusal] = e
       end
     end
@@ -274,8 +278,9 @@ module RecordSimilarity
                when ImportRecord then item
                when Record then ImportRecord.new(record: item)
                when Hash then export_record(item)
-               else raise ArgumentError, "import item #{index} must be an ImportRecord, a Record, or a Hash, " \
-                                         "got #{item.class}"
+               else
+                 kinds = "an ImportRecord, a Record, or a Hash"
+                 raise ArgumentError, "import item #{index} must be #{kinds}, got #{Normalize.a(item)}"
                end
       request = Recordsimilarity::V1::ImportRequest.new(record: Wire.record(import.record))
       request.anchor = Wire.original(import.anchor) if import.anchor
@@ -328,7 +333,11 @@ module RecordSimilarity
 
     # The one place a Hash becomes a Record, so string keys at the top level work everywhere.
     def record_from(value)
-      value.is_a?(Hash) ? Record.new(**value.transform_keys(&:to_sym)) : value
+      case value
+      when Record then value
+      when Hash then Record.new(**value.transform_keys(&:to_sym))
+      else raise ArgumentError, "a record must be a RecordSimilarity::Record or a Hash, got #{Normalize.a(value)}"
+      end
     end
   end
 end

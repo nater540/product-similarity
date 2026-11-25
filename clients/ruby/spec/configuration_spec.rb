@@ -67,6 +67,33 @@ RSpec.describe RecordSimilarity::Configuration do
       .to raise_error(RecordSimilarity::ConfigurationError, /retry_policy.jitter/)
   end
 
+  it "refuses a retryable code that is not a status code Symbol, saying to use a Symbol for a String" do
+    expect { refused(retry_policy: { retryable_codes: ["unavailable"] }) }
+      .to raise_error(RecordSimilarity::ConfigurationError, /retry_policy.retryable_codes: "unavailable" .*Symbol/)
+    expect { refused(retry_policy: { retryable_codes: %i[unavailable busy] }) }
+      .to raise_error(RecordSimilarity::ConfigurationError, /retry_policy.retryable_codes: :busy/)
+    expect(refused(retry_policy: { retryable_codes: %i[unavailable internal] })).to be_a(described_class)
+  end
+
+  it "refuses a call in disabled_for that has no deadline of its own, and accepts every one that has" do
+    expect { refused(retry_policy: { disabled_for: [:units] }) }
+      .to raise_error(RecordSimilarity::ConfigurationError, /retry_policy.disabled_for: :units .*list_units/)
+    expect { refused(retry_policy: { disabled_for: ["evaluate"] }) }
+      .to raise_error(RecordSimilarity::ConfigurationError, /retry_policy.disabled_for: "evaluate"/)
+    expect { refused(retry_policy: { disabled_for: [:default] }) }
+      .to raise_error(RecordSimilarity::ConfigurationError, /retry_policy.disabled_for: :default/)
+    calls = RecordSimilarity::Deadlines.members - [:default]
+    expect(refused(retry_policy: { disabled_for: calls })).to be_a(described_class)
+  end
+
+  it "refuses a metadata value that is not a String or an Array of Strings, naming its key" do
+    [1, nil, ["a", 2]].each do |value|
+      expect { refused(metadata: { "x-a" => value }) }
+        .to raise_error(RecordSimilarity::ConfigurationError, /metadata.x-a/)
+    end
+    expect(refused(metadata: { "x-a" => "v", "x-b" => %w[v w] })).to be_a(described_class)
+  end
+
   it "refuses metadata keys gRPC would refuse: upper case, a grpc- prefix, or characters outside a-z 0-9 - _ ." do
     ["X-Id", "grpc-timeout", "a b", "a/b"].each do |key|
       expect { refused(metadata: { key => "v" }) }

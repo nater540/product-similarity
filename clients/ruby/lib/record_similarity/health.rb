@@ -35,14 +35,20 @@ module RecordSimilarity
     #   client.health.live?(deadline: 0.5)
     # @param deadline [:default, Numeric, Time, nil] as for {#status}
     # @param metadata [Hash] headers for this call
-    # @return [Boolean] whether the process answers as serving; false for any failure, never raising
+    # @return [Boolean] whether the process answers as serving; `false` for any call that fails, such as one the server
+    #   does not answer
+    # @raise [ArgumentError] for a metadata key that starts with `grpc-`, before the call
+    # @raise [ForkError] when the process forked after a channel was built and grpc is not set up for that
     def live?(deadline: :default, metadata: {}) = serving?(:liveness, deadline, metadata)
 
     # @example A readiness probe
     #   client.health.ready?
     # @param deadline [:default, Numeric, Time, nil] as for {#status}
     # @param metadata [Hash] headers for this call
-    # @return [Boolean] whether the API is ready; false for any failure, never raising
+    # @return [Boolean] whether the API is ready; `false` for any call that fails, such as one the server does not
+    #   answer
+    # @raise [ArgumentError] for a metadata key that starts with `grpc-`, before the call
+    # @raise [ForkError] when the process forked after a channel was built and grpc is not set up for that
     def ready?(deadline: :default, metadata: {}) = serving?(:readiness, deadline, metadata)
 
     private

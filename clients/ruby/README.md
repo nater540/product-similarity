@@ -66,8 +66,8 @@ The environment variables are read first, so the block and a client's own settin
 | `tls` | `:insecure` | `:insecure`, `:system` (the system's roots), or a `RecordSimilarity::TLS` with PEM text for roots and, for mutual TLS, a key and a certificate chain. The server itself speaks plaintext, so TLS is for a proxy or a mesh in front of it. |
 | `authority` | `nil` | Sent as `grpc.default_authority`, for a mesh or a proxy that routes by it. |
 | `deadlines` | below | How long each call may take, in seconds. |
-| `retry_policy` | below | When and how a failed call is tried again. |
-| `metadata` | `{}` | Headers sent with every call. Keys are lower case (`a-z`, `0-9`, `-`, `_`, `.`) and never start with `grpc-`; a key that is not is refused when the configuration is validated. |
+| `retry_policy` | below | When and how a failed call is tried again, including which status codes (`retryable_codes`) and which calls (`disabled_for`), by the names below. |
+| `metadata` | `{}` | Headers sent with every call. Keys are lower case (`a-z`, `0-9`, `-`, `_`, `.`) and never start with `grpc-`, and values are Strings or Arrays of Strings; anything else is refused when the configuration is validated. A call's own `metadata:` key that starts with `grpc-` raises `ArgumentError` before anything is sent. |
 | `metadata_provider` | `nil` | `->(method) { Hash }`, called for each call to add headers such as a request id. |
 | `channel_args` | `{}` | Merged over the client's own channel arguments. |
 | `interceptors` | `[]` | `GRPC::ClientInterceptor` instances, run after trace propagation. |
@@ -86,7 +86,11 @@ second attempt and up to twice as long before each attempt after that, never mor
 `multiplier`, `max_backoff`, and `jitter: :full`; `:equal` and `:none` are the other jitters). Only
 `resource_exhausted`, `unavailable`, `aborted`, and `deadline_exceeded` are tried again (`retryable_codes`), and only
 while the call's deadline leaves time for another attempt. An import and a health check are never retried, and
-`disabled_for: [:evaluate]` turns retries off for the calls it names. A deadline covers a whole call, its retries
+`disabled_for: [:evaluate]` turns retries off for the calls it names. `retryable_codes` are Symbols of gRPC's
+lower-case status names (`:unavailable`, never the String `"unavailable"`), and `disabled_for` takes the names the
+deadlines use: `:evaluate`, `:find_similar`, `:delete`, `:import`, `:match`, `:describe`, `:compare`, `:convert`,
+`:list_units` (the `units` call), `:parse`, and `:health`. Any other value of either is refused when the
+configuration is validated, since it would silently match nothing. A deadline covers a whole call, its retries
 included, except that `parse` with more texts than `parse_batch_size` sends them in several calls and gives each call
 the deadline.
 
@@ -121,8 +125,7 @@ cartridge = {
     name: "Blue Dream Live Resin Cartridge 1g",
     category: "Vape Pens > Cartridges",
     brand: "Tidewater Extracts",
-    description: "A one gram 510-thread cartridge of Blue Dream live resin, a sativa with notes of blueberry and " \
-                 "sweet herbs."
+    description: "A one gram 510-thread cartridge of Blue Dream live resin, a sativa with notes of blueberry and sweet herbs."
   },
   quantities: { weight_per_item: { value: 1, unit: "g" } }
 }
@@ -167,7 +170,8 @@ the counts. It is never retried, because a stream cannot be replayed. It takes a
 `RecordSimilarity::ImportRecord` (a record with the anchor to store with it), or a Hash that is one line of the export
 format (`id`, `brand_id`, `record`, and optionally `anchor`, as `import_file` reads below). A Hash shaped like a record
 is refused, because `fields` is not a key of an export line, so records held as Hashes are made into `Record`s first,
-as here.
+as here. An error that the records themselves raise while they are read, such as an `IOError` from a database cursor,
+ends the stream and is raised unchanged once the server has answered the records sent before it.
 
 ```ruby
 records = %w[sku-1 sku-2 sku-3].map { |id| RecordSimilarity::Record.new(**cartridge, id:) }
@@ -316,8 +320,8 @@ The gem is developed in this directory with Ruby 3.4.13 (`.ruby-version`). From 
   or en dashes).
 - `just ruby-proto` generates the code again after a change to the `.proto`, and belongs in the same commit as that
   change.
-- `just ruby-integration` starts a server that keeps nothing in memory, runs the specs tagged `integration` against
-  it, and stops it. It needs the model: `just fetch-model`, then `just export-onnx`.
+- `just ruby-integration` starts a server with `serve --in-memory`, which keeps its records in memory and needs no
+  Qdrant, runs the specs tagged `integration` against it, and stops it. It needs the model: `just fetch-model`, then `just export-onnx`.
 
 ## Releasing
 

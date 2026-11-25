@@ -92,7 +92,7 @@ module RecordSimilarity
     # @raise [DeadlineExceeded] when the deadline could not be met
     def parse(*texts, deadline: :default, metadata: {}, retries: true)
       bad = texts.index { |t| !t.is_a?(String) }
-      raise ArgumentError, "text #{bad} is not a String: #{texts[bad].inspect}" if bad
+      raise ArgumentError, "text #{bad} is not a String, got #{Normalize.a(texts[bad])}" if bad
 
       texts.each_slice(@config.parse_batch_size).flat_map do |slice|
         request = Recordsimilarity::V1::ParseAmountsRequest.new(texts: slice)

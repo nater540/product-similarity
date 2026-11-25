@@ -8,6 +8,13 @@ RSpec.describe RecordSimilarity::Record do
     expect { described_class.new(fields: { name: 42 }) }.to raise_error(ArgumentError, /field `name`/)
   end
 
+  it "names the class of a refused value and never its text, which may be a record's" do
+    expect { described_class.new(fields: { name: ["Blue Dream"] }) }
+      .to raise_error(ArgumentError, "field `name` must be a String, got an Array")
+    expect { described_class.new(brand_id: ["5512"]) }
+      .to raise_error(ArgumentError, "brand_id must be nil or a String, got an Array")
+  end
+
   it "refuses an id or brand id that is neither nil nor a string" do
     expect { described_class.new(id: 1) }.to raise_error(ArgumentError, /id/)
     expect { described_class.new(brand_id: :b) }.to raise_error(ArgumentError, /brand_id/)
@@ -38,6 +45,13 @@ RSpec.describe RecordSimilarity::ImportRecord do
   it "holds a record and an optional anchor" do
     record = RecordSimilarity::Record.new(id: "1")
     expect(described_class.new(record:).anchor).to be_nil
+  end
+
+  it "refuses a record that is not a Record, and an anchor that is neither nil nor an Original, naming which" do
+    record = RecordSimilarity::Record.new(id: "1")
+    expect { described_class.new(record: { id: "1" }) }.to raise_error(ArgumentError, /record: must be a Record/)
+    expect { described_class.new(record:, anchor: { name: "A" }) }
+      .to raise_error(ArgumentError, /anchor: must be nil or an Original/)
   end
 end
 
@@ -70,5 +84,12 @@ RSpec.describe RecordSimilarity::Quantity do
     expect { described_class.coerce({ value: 1, min: 1, unit: "g" }) }.to raise_error(ArgumentError, /value/)
     expect { described_class.coerce({ value: 1, unit: "g", extra: 1 }) }.to raise_error(ArgumentError, /extra/)
     expect { described_class.coerce(5) }.to raise_error(ArgumentError, /quantity/)
+  end
+
+  it "names the class of a value it cannot read and never the value itself" do
+    expect { described_class.coerce("3.5 g of Blue Dream") }
+      .to raise_error(ArgumentError, "a quantity must be a Quantity or a Hash, got a String")
+    expect { described_class.single("3.5", "g") }
+      .to raise_error(ArgumentError, "a quantity amount must be a number, got a String")
   end
 end

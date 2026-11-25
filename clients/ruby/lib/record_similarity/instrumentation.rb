@@ -1,5 +1,3 @@
-require "logger"
-
 module RecordSimilarity
   # What one attempt of one call reports to instrumentation. It carries nothing a request held: no record text, brand
   # id, or score.
@@ -48,8 +46,8 @@ module RecordSimilarity
       first = @lock.synchronize { @warned[subscriber] ? false : (@warned[subscriber] = true) }
       return unless first
 
-      logger&.warn("record_similarity instrumentation subscriber #{subscriber.class} raised " \
-                   "#{error.class}: #{error.message}")
+      what = "#{subscriber.class} raised #{error.class}: #{error.message}"
+      logger&.warn("record_similarity instrumentation subscriber #{what}")
     end
     private_class_method :warn_once
 

@@ -1,4 +1,5 @@
 require_relative "errors"
+require_relative "values"
 
 module RecordSimilarity
   # Transport security material, each part PEM text or `nil`.
@@ -79,9 +80,11 @@ module RecordSimilarity
   # @!attribute [r] jitter
   #   @return [Symbol] `:full`, `:equal`, or `:none`
   # @!attribute [r] retryable_codes
-  #   @return [Array<Symbol>] the status codes worth another try
+  #   @return [Array<Symbol>] the status codes worth another try, as gRPC's lower-case names such as `:unavailable`
   # @!attribute [r] disabled_for
-  #   @return [Array<Symbol>] calls that are never retried
+  #   @return [Array<Symbol>] calls that are never retried, by the names {Deadlines} uses: `:evaluate`, `:find_similar`,
+  #     `:delete`, `:import`, `:match`, `:describe`, `:compare`, `:convert`, `:list_units` (for `units`), `:parse`, and
+  #     `:health`
   RetryPolicy = Data.define(:max_attempts, :initial_backoff, :max_backoff, :multiplier, :jitter, :retryable_codes,
                             :disabled_for) do
     # @param max_attempts [Integer] the most times one call is sent
@@ -89,8 +92,10 @@ module RecordSimilarity
     # @param max_backoff [Float] the longest wait between tries, in seconds
     # @param multiplier [Float] how much each wait grows
     # @param jitter [Symbol] `:full`, `:equal`, or `:none`
-    # @param retryable_codes [Array<Symbol>] the status codes worth another try
-    # @param disabled_for [Array<Symbol>] calls that are never retried
+    # @param retryable_codes [Array<Symbol>] the status codes worth another try, such as `:unavailable`; a String is
+    #   refused when the configuration is validated
+    # @param disabled_for [Array<Symbol>] calls that are never retried, by the names {Deadlines} uses (`:list_units`
+    #   for `units`); any other name is refused when the configuration is validated
     def initialize(max_attempts: 3, initial_backoff: 0.05, max_backoff: 1.0, multiplier: 2.0, jitter: :full,
                    retryable_codes: %i[resource_exhausted unavailable aborted deadline_exceeded], disabled_for: [])
       super(max_attempts:, initial_backoff:, max_backoff:, multiplier:, jitter:,
@@ -311,6 +316,21 @@ module RecordSimilarity
       refuse("retry_policy.max_attempts", policy.max_attempts, "must be an integer of 1 or more") unless
         policy.max_attempts.is_a?(Integer) && policy.max_attempts >= 1
       validate_backoffs!(policy)
+      validate_retry_names!(policy)
+    end
+
+    # A name that matches nothing would turn a retry on or off silently, so each one must be a name the client uses.
+    def validate_retry_names!(policy)
+      policy.retryable_codes.each do |code|
+        why = code.is_a?(String) ? "is a String: use the Symbol" : "is not a gRPC status code"
+        refuse("retry_policy.retryable_codes", code, "#{why}, such as :unavailable") unless
+          Errors::CODE_SYMBOLS.include?(code)
+      end
+      calls = Deadlines.members - [:default]
+      policy.disabled_for.each do |call|
+        refuse("retry_policy.disabled_for", call, "is not a call: use one of #{calls.map(&:inspect).join(', ')}") unless
+          calls.include?(call)
+      end
     end
 
     def validate_backoffs!(policy)
@@ -325,11 +345,15 @@ module RecordSimilarity
     end
 
     def validate_metadata!
-      metadata.each_key do |key|
+      metadata.each do |key, value|
         text = key.to_s
-        next if text.match?(/\A[a-z0-9_.-]+\z/) && !text.start_with?("grpc-")
+        unless text.match?(/\A[a-z0-9_.-]+\z/) && !text.start_with?("grpc-")
+          refuse("metadata", key, "is not a valid key: use lower case a-z 0-9 - _ . and no grpc- prefix")
+        end
+        next if value.is_a?(String) || (value.is_a?(Array) && value.all?(String))
 
-        refuse("metadata", key, "is not a valid key: use lower case a-z 0-9 - _ . and no grpc- prefix")
+        # The value is named by its class only, since a header can hold a credential.
+        raise ConfigurationError, "metadata.#{text}: #{Normalize.a(value)} is not a String or an Array of Strings"
       end
     end
 

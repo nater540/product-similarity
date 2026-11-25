@@ -1,3 +1,4 @@
+require "logger"
 require "tempfile"
 
 require "record_similarity"

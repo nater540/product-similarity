@@ -120,6 +120,17 @@ RSpec.describe "RecordSimilarity::Client#import" do
     expect { client_for(server).import([rec("1"), 42]) }.to raise_error(ArgumentError, /item 1/)
   end
 
+  it "surfaces an error the record source raises as that same error, and the server keeps what came before it" do
+    server = serve { |s| answering(s) }
+    source = Enumerator.new do |out|
+      out << rec("1")
+      out << rec("2")
+      raise IOError, "the cursor was closed"
+    end
+    expect { client_for(server).import(source) }.to raise_error(IOError, "the cursor was closed")
+    expect(server.received.first[1].map { |r| r.record.id }).to eq(%w[1 2])
+  end
+
   it "never retries an import, even for a status the policy would retry" do
     server = serve { |s| s.import.fail_with(GRPC::Unavailable).then_answer(V1::ImportResponse.new(id: "1")) }
     expect { client_for(server).import([rec("1")]) }.to raise_error(RecordSimilarity::Unavailable)

@@ -33,6 +33,20 @@ RSpec.describe RecordSimilarity::Client do
     expect { client.evaluate({ idd: "1" }) }.to raise_error(ArgumentError)
   end
 
+  it "refuses a record that is neither a Record nor a Hash before anything is sent" do
+    server = serve { |s| s.evaluate.answer(accepted_pb) }
+    expect { client_for(server).evaluate("sku-1") }
+      .to raise_error(ArgumentError, "a record must be a RecordSimilarity::Record or a Hash, got a String")
+    expect(server.received).to be_empty
+  end
+
+  it "refuses a per-call metadata key with the grpc- prefix before anything is sent" do
+    server = serve { |s| s.describe.answer(Recordsimilarity::V1::DescribeResponse.new) }
+    expect { client_for(server).describe(metadata: { "GRPC-Timeout" => "1S" }) }
+      .to raise_error(ArgumentError, /metadata key "grpc-timeout"/)
+    expect(server.received).to be_empty
+  end
+
   it "searches around a stored id, within a brand, with a limit and a floor" do
     reply = V1::FindSimilarResponse.new(neighbors: [V1::Neighbor.new(id: "9", brand_id: "5", similarity: 0.9)])
     server = serve { |s| s.find_similar.answer(reply) }
