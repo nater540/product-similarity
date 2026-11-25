@@ -8,9 +8,14 @@ require_relative "record_similarity/wire"
 require_relative "record_similarity/instrumentation"
 require_relative "record_similarity/transport"
 require_relative "record_similarity/invoker"
+require_relative "record_similarity/client"
 
 # A client for the record-similarity gRPC server.
 module RecordSimilarity
+  # Guards the memoized client.
+  CLIENT_LOCK = Mutex.new
+  private_constant :CLIENT_LOCK
+
   class << self
     # Builds the configuration from the environment, yields it for changes, then validates and freezes it.
     #
@@ -29,10 +34,26 @@ module RecordSimilarity
       @configuration ||= Configuration.from_env.validate!.freeze
     end
 
-    # Forgets the configuration, and the client built from it, so the next use starts again from the environment.
+    # @return [Client] one client for the current configuration, made on first use and again when the configuration
+    #   object changes
+    def client
+      config = configuration
+      CLIENT_LOCK.synchronize do
+        @client = nil if @client_config && !@client_config.equal?(config)
+        @client_config = config
+        @client ||= Client.new(config)
+      end
+    end
+
+    # Forgets the configuration, and closes the client built from it, so the next use starts again from the
+    # environment.
     #
     # @return [void]
     def reset!
+      CLIENT_LOCK.synchronize do
+        @client&.close
+        @client = @client_config = nil
+      end
       @configuration = nil
     end
   end
