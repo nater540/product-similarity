@@ -49,6 +49,11 @@ RSpec.describe "The client against a real server", :integration, order: :defined
     expect(description.fields.map(&:name)).to eq(%w[brand category description name])
   end
 
+  it "makes calls through with, which applies a deadline, headers, and no retries over the configured ones" do
+    expect(client.with(deadline: 1, retries: false).describe.fields.size).to eq(4)
+    expect(client.with(metadata: { "x-request-id" => "req-1" }).health.ready?).to be(true)
+  end
+
   it "creates a record it has never seen, under the brand the request names" do
     verdict = client.evaluate(cartridge)
     expect([verdict.verdict, verdict.stored?, verdict.revision]).to eq([:created, true, 1])

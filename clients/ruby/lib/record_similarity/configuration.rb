@@ -87,19 +87,25 @@ module RecordSimilarity
   #     `:health`
   RetryPolicy = Data.define(:max_attempts, :initial_backoff, :max_backoff, :multiplier, :jitter, :retryable_codes,
                             :disabled_for) do
-    # @param max_attempts [Integer] the most times one call is sent
-    # @param initial_backoff [Float] the wait before the first retry, in seconds
-    # @param max_backoff [Float] the longest wait between tries, in seconds
-    # @param multiplier [Float] how much each wait grows
-    # @param jitter [Symbol] `:full`, `:equal`, or `:none`
-    # @param retryable_codes [Array<Symbol>] the status codes worth another try, such as `:unavailable`; a String is
-    #   refused when the configuration is validated
-    # @param disabled_for [Array<Symbol>] calls that are never retried, by the names {Deadlines} uses (`:list_units`
-    #   for `units`); any other name is refused when the configuration is validated
-    def initialize(max_attempts: 3, initial_backoff: 0.05, max_backoff: 1.0, multiplier: 2.0, jitter: :full,
-                   retryable_codes: %i[resource_exhausted unavailable aborted deadline_exceeded], disabled_for: [])
-      super(max_attempts:, initial_backoff:, max_backoff:, multiplier:, jitter:,
-            retryable_codes: retryable_codes.dup.freeze, disabled_for: disabled_for.dup.freeze)
+    # @param settings [Hash{Symbol => Object}] the settings to change from the defaults; any other name raises
+    #   `ArgumentError`
+    # @option settings [Integer] :max_attempts (3) the most times one call is sent
+    # @option settings [Float] :initial_backoff (0.05) the wait before the first retry, in seconds
+    # @option settings [Float] :max_backoff (1.0) the longest wait between tries, in seconds
+    # @option settings [Float] :multiplier (2.0) how much each wait grows
+    # @option settings [Symbol] :jitter (:full) `:full`, `:equal`, or `:none`
+    # @option settings [Array<Symbol>] :retryable_codes (%i[resource_exhausted unavailable aborted deadline_exceeded])
+    #   the status codes worth another try, such as `:unavailable`; a String is refused when the configuration is
+    #   validated
+    # @option settings [Array<Symbol>] :disabled_for ([]) calls that are never retried, by the names {Deadlines} uses
+    #   (`:list_units` for `units`); any other name is refused when the configuration is validated
+    # @raise [ArgumentError] for a setting that is not a member
+    def initialize(**settings)
+      defaults = { max_attempts: 3, initial_backoff: 0.05, max_backoff: 1.0, multiplier: 2.0, jitter: :full,
+                   retryable_codes: %i[resource_exhausted unavailable aborted deadline_exceeded], disabled_for: [] }
+      merged = defaults.merge(settings)
+      retryable_codes, disabled_for = merged.values_at(:retryable_codes, :disabled_for).map { |list| list.dup.freeze }
+      super(**merged, retryable_codes:, disabled_for:)
     end
 
     # Whether a failed call may be sent again. An import is never retried, because a stream cannot be replayed.

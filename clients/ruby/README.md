@@ -67,7 +67,7 @@ The environment variables are read first, so the block and a client's own settin
 | `authority` | `nil` | Sent as `grpc.default_authority`, for a mesh or a proxy that routes by it. |
 | `deadlines` | below | How long each call may take, in seconds. |
 | `retry_policy` | below | When and how a failed call is tried again, including which status codes (`retryable_codes`) and which calls (`disabled_for`), by the names below. |
-| `metadata` | `{}` | Headers sent with every call. Keys are lower case (`a-z`, `0-9`, `-`, `_`, `.`) and never start with `grpc-`, and values are Strings or Arrays of Strings; anything else is refused when the configuration is validated. A call's own `metadata:` key that starts with `grpc-` raises `ArgumentError` before anything is sent. |
+| `metadata` | `{}` | Headers sent with every call. Keys are lower case (`a-z`, `0-9`, `-`, `_`, `.`) and never start with `grpc-`, and values are Strings or Arrays of Strings; anything else is refused when the configuration is validated. A `metadata:` key given to `client.with` that starts with `grpc-` raises `ArgumentError` there, before anything is sent. |
 | `metadata_provider` | `nil` | `->(method) { Hash }`, called for each call to add headers such as a request id. |
 | `channel_args` | `{}` | Merged over the client's own channel arguments. |
 | `interceptors` | `[]` | `GRPC::ClientInterceptor` instances, run after trace propagation. |
@@ -94,9 +94,17 @@ configuration is validated, since it would silently match nothing. A deadline co
 included, except that `parse` with more texts than `parse_batch_size` sends them in several calls and gives each call
 the deadline.
 
-Every call takes the keywords `deadline:` (`:default` for the configured one, seconds from now, a `Time`, or `nil` for
-none) and `metadata:` (headers over the configured ones). The calls that may be retried, which are every call but
-`import`, `import_file`, and those of the health service, also take `retries:` (`false` to send it once).
+A call's deadline, its own headers, and whether it may be retried are not keywords of the call. Instead, `client.with`
+returns a client that applies them, as `deadline:`, `metadata:`, and `retries:`, to every call made through it, its
+`quantities` and `health` included, and that shares the receiver's channel, so it opens no connection of its own and is
+cheap to make for a single call. `deadline:` is `:default` for the configured deadline, a number of seconds from now, a
+`Time`, or `nil` for none; `metadata:` is headers sent over the configured ones; and `retries: false` sends each call
+once. Calling `with` on a client that `with` returned keeps every option it is not given and merges `metadata:` key by
+key, the new keys winning. A value of the wrong Ruby type raises `ArgumentError` at the `with`, naming the keyword,
+before anything is sent. `retries:` is ignored by the calls that are never retried, which are `import`, `import_file`,
+and those of the health service. A client that `with` returned shares its channel with the client it came from, so
+closing either closes it for both, and a client made by `new` or `RecordSimilarity.client` uses the defaults, which are
+the configured deadlines and retry policy.
 
 ## Calls
 
@@ -111,6 +119,13 @@ answer is an immutable value (`Data`) with predicates such as `accepted?`.
 client = RecordSimilarity.client
 
 client.describe.fields.map(&:name) # => ["brand", "category", "description", "name"]
+```
+
+A deadline, headers, or no retries for some calls come from `with`, as under [Configuring](#configuring):
+
+```ruby
+client.with(deadline: 1, retries: false).describe.fields.size      # => 4
+client.with(metadata: { "x-request-id" => "req-1" }).health.ready? # => true
 ```
 
 `evaluate` judges a record against its stored baseline. The first time it sees an id it stores the record as that

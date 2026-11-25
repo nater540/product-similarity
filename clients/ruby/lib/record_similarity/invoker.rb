@@ -1,3 +1,4 @@
+require_relative "call_options"
 require_relative "configuration"
 require_relative "errors"
 require_relative "instrumentation"
@@ -6,13 +7,17 @@ require_relative "transport"
 module RecordSimilarity
   # Makes one logical call: the deadline across attempts, the metadata, the retries, and an event for each attempt.
   class Invoker
+    # The clock an invoker reads unless it is given another: called with a clock id, it answers monotonic seconds.
+    CLOCK = Process.method(:clock_gettime)
+    # How an invoker waits between attempts unless it is given another: called with the seconds to wait.
+    SLEEPER = Kernel.method(:sleep)
+
     # @param config [Configuration] the frozen configuration
     # @param transport [Transport] where the stubs come from
     # @param clock [#call] called with a clock id, answers monotonic seconds
     # @param sleeper [#call] called with the seconds to wait between attempts
     # @param random [Random] the source of jitter
-    def initialize(config, transport, clock: Process.method(:clock_gettime), sleeper: Kernel.method(:sleep),
-                   random: Random.new)
+    def initialize(config, transport, clock: CLOCK, sleeper: SLEEPER, random: Random.new)
       @config = config
       @transport = transport
       @clock = clock
@@ -32,7 +37,7 @@ module RecordSimilarity
     # @param metadata [Hash] headers for this call, over those of the configuration and its provider
     # @param retries [Boolean] whether this call may be retried at all
     # @return [Object] the protobuf response
-    # @raise [ArgumentError] for a per-call metadata key that starts with `grpc-`, before anything is sent
+    # @raise [ArgumentError] for per-call metadata that {CallOptions.headers} refuses, before anything is sent
     # @raise [CallError] when the call fails for good
     def unary(service, method, request, deadline: :default, metadata: {}, retries: true)
       stub, headers, limit = prepare(service, method, deadline, metadata)
@@ -64,7 +69,7 @@ module RecordSimilarity
     # @param deadline [:default, Numeric, Time, nil] as for {#unary}
     # @param metadata [Hash] headers for this call
     # @return [Enumerator] the responses
-    # @raise [ArgumentError] for a per-call metadata key that starts with `grpc-`, before anything is sent
+    # @raise [ArgumentError] for per-call metadata that {CallOptions.headers} refuses, before anything is sent
     def stream(service, method, requests, deadline: :default, metadata: {})
       stub, headers, limit = prepare(service, method, deadline, metadata)
       Enumerator.new do |out|
@@ -99,20 +104,11 @@ module RecordSimilarity
 
     def now = @clock.call(Process::CLOCK_MONOTONIC)
 
+    # The call's own headers go through {CallOptions.headers}, which refuses a `grpc-` key before anything is sent.
     def headers_for(method, call_metadata)
       provided = @config.metadata_provider&.call(method) || {}
-      [@config.metadata, provided].map { |h| h.transform_keys { |k| k.to_s.downcase } }.push(own(call_metadata))
-                                  .reduce(:merge)
-    end
-
-    # The call's own headers, in lower case. A `grpc-` key is refused here, as the configuration refuses one, because
-    # gRPC would otherwise fail the call with a status that hides the cause.
-    def own(call_metadata)
-      headers = call_metadata.transform_keys { |k| k.to_s.downcase }
-      reserved = headers.keys.find { |key| key.start_with?("grpc-") }
-      raise ArgumentError, "metadata key #{reserved.inspect} is reserved by gRPC" if reserved
-
-      headers
+      [@config.metadata, provided].map { |h| h.transform_keys { |k| k.to_s.downcase } }
+                                  .push(CallOptions.headers(call_metadata)).reduce(:merge)
     end
 
     # The name a call has in {Deadlines} and `RetryPolicy#disabled_for`: health calls are the stub's `check`.

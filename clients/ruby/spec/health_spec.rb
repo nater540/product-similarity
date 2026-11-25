@@ -50,7 +50,7 @@ RSpec.describe RecordSimilarity::Health do
     port = TCPServer.open("127.0.0.1", 0) { |s| s.addr[1] }
     client = RecordSimilarity::Client.new(RecordSimilarity::Configuration.new.with(address: "127.0.0.1:#{port}")
                                                                   .validate!)
-    expect(client.health.live?(deadline: 0.3)).to be(false)
-    expect { client.health.status(deadline: 0.3) }.to raise_error(RecordSimilarity::CallError)
+    expect(client.with(deadline: 0.3).health.live?).to be(false)
+    expect { client.with(deadline: 0.3).health.status }.to raise_error(RecordSimilarity::CallError)
   end
 end

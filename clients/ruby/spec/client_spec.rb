@@ -40,13 +40,6 @@ RSpec.describe RecordSimilarity::Client do
     expect(server.received).to be_empty
   end
 
-  it "refuses a per-call metadata key with the grpc- prefix before anything is sent" do
-    server = serve { |s| s.describe.answer(Recordsimilarity::V1::DescribeResponse.new) }
-    expect { client_for(server).describe(metadata: { "GRPC-Timeout" => "1S" }) }
-      .to raise_error(ArgumentError, /metadata key "grpc-timeout"/)
-    expect(server.received).to be_empty
-  end
-
   it "searches around a stored id, within a brand, with a limit and a floor" do
     reply = V1::FindSimilarResponse.new(neighbors: [V1::Neighbor.new(id: "9", brand_id: "5", similarity: 0.9)])
     server = serve { |s| s.find_similar.answer(reply) }
@@ -124,15 +117,99 @@ RSpec.describe RecordSimilarity::Client do
     RecordSimilarity.reset!
   end
 
-  it "passes deadline, metadata, and retries through to the invoker" do
+  it "applies the deadline, metadata, and retries given to with to every call made through it" do
     server = serve { |s| s.describe.fail_with(GRPC::Unavailable, times: 1).then_answer(description_pb) }
     client = client_for(server)
-    expect { client.describe(retries: false) }.to raise_error(RecordSimilarity::Unavailable)
+    expect { client.with(retries: false).describe }.to raise_error(RecordSimilarity::Unavailable)
     expect(server.received.size).to eq(1)
-    client.describe(metadata: { "X-Call" => "yes" }, deadline: 3)
+    client.with(metadata: { "X-Call" => "yes" }, deadline: 3).describe
     expect(server.received.last.last).to include("x-call" => "yes")
     slow = serve { |s| s.describe.answer(description_pb, sleep: 1) }
-    expect { client_for(slow).describe(deadline: 0.1, retries: false) }
+    expect { client_for(slow).with(deadline: 0.1, retries: false).describe }
       .to raise_error(RecordSimilarity::DeadlineExceeded)
+  end
+
+  it "shares the receiver's transport and invoker when scoped, so that with opens no second channel" do
+    server = serve { |s| s.list_units.answer(V1::ListUnitsResponse.new) }
+    allow(RecordSimilarity::Transport).to receive(:new).and_call_original
+    allow(RecordSimilarity::Invoker).to receive(:new).and_call_original
+    client = client_for(server)
+    scoped = client.with(deadline: 2).with(retries: false)
+    expect(scoped.quantities.units).to eq([])
+    expect(scoped.health).to be_a(RecordSimilarity::Health)
+    expect(RecordSimilarity::Transport).to have_received(:new).once
+    expect(RecordSimilarity::Invoker).to have_received(:new).once
+    expect(scoped).to be_a(described_class)
+    expect(scoped.quantities).to equal(scoped.quantities)
+    expect(scoped.quantities).not_to equal(client.quantities)
+  end
+
+  it "passes a scope's options to its quantities and health, and leaves the receiver's alone" do
+    server = serve do |s|
+      s.list_units.answer(V1::ListUnitsResponse.new)
+      s.check.answer(Grpc::Health::V1::HealthCheckResponse.new(status: :SERVING))
+    end
+    client = client_for(server)
+    scoped = client.with(metadata: { "x-scope" => "1" })
+    scoped.quantities.units
+    scoped.health.status
+    client.quantities.units
+    expect(server.received.map { |r| r.last["x-scope"] }).to eq(["1", "1", nil])
+  end
+
+  it "merges chained with calls, a given keyword replacing that option and metadata merging key by key" do
+    server = serve { |s| s.describe.fail_with(GRPC::Unavailable, times: 1).then_answer(description_pb) }
+    scoped = client_for(server).with(retries: false, metadata: { "X-A" => "1", "x-b" => "1" })
+                               .with(metadata: { "X-B" => "2" }).with(deadline: 3)
+    expect { scoped.describe }.to raise_error(RecordSimilarity::Unavailable)
+    expect(server.received.last.last).to include("x-a" => "1", "x-b" => "2")
+    slow = serve { |s| s.describe.answer(description_pb, sleep: 1) }
+    expect { client_for(slow).with(deadline: 0.1).with(metadata: { "x-c" => "3" }).describe }
+      .to raise_error(RecordSimilarity::DeadlineExceeded)
+  end
+
+  it "refuses a bad option at with, naming the keyword, before anything is sent" do
+    server = serve { |s| s.describe.answer(description_pb) }
+    client = client_for(server)
+    expect { client.with(deadline: "soon") }.to raise_error(ArgumentError, /\Adeadline: /)
+    expect { client.with(deadline: Float::INFINITY) }.to raise_error(ArgumentError, /\Adeadline: /)
+    expect { client.with(retries: "no") }.to raise_error(ArgumentError, /\Aretries: /)
+    expect { client.with(metadata: [%w[x-a 1]]) }.to raise_error(ArgumentError, /\Ametadata: /)
+    expect { client.with(metadata: { "x-a" => 1 }) }.to raise_error(ArgumentError, /\Ametadata: .*an Integer/)
+    expect { client.with(metadata: { "GRPC-Timeout" => "1S" }) }
+      .to raise_error(ArgumentError, /metadata key "grpc-timeout" is reserved by gRPC/)
+    expect { client.with(deadlines: 1) }.to raise_error(ArgumentError, /deadlines/)
+    expect(server.received).to be_empty
+  end
+
+  it "ignores retries: for an import and a health check, which are never retried" do
+    server = serve do |s|
+      s.import.fail_with(GRPC::Unavailable).then_answer(V1::ImportResponse.new(id: "1"))
+      s.check.fail_with(GRPC::Unavailable, times: 2)
+    end
+    client = client_for(server).with(retries: true)
+    records = [RecordSimilarity::Record.new(id: "1", fields: { name: "a" })]
+    expect { client.import(records) }.to raise_error(RecordSimilarity::Unavailable)
+    expect { client.health.status }.to raise_error(RecordSimilarity::Unavailable)
+    expect(server.received.size).to eq(1)
+    expect(client.with(retries: false).health.ready?).to be(false)
+    expect(client.with(retries: false).import(records).sent).to eq(1)
+    expect(server.received.map(&:first)).to eq(%i[check check import])
+  end
+
+  it "keeps the configured deadlines and retry policy on a client that with never scoped" do
+    flaky = serve { |s| s.describe.fail_with(GRPC::Unavailable, times: 1).then_answer(description_pb) }
+    expect(client_for(flaky).describe.model_fingerprint).to eq("fp")
+    expect(flaky.received.size).to eq(2)
+    slow = serve { |s| s.describe.answer(description_pb, sleep: 1) }
+    expect { client_for(slow, deadlines: { describe: 0.1 }, retry_policy: { max_attempts: 1 }).describe }
+      .to raise_error(RecordSimilarity::DeadlineExceeded)
+  end
+
+  it "closes the shared transport from a scoped client, which is the same as closing the original" do
+    transport = instance_double(RecordSimilarity::Transport, close: nil)
+    allow(RecordSimilarity::Transport).to receive(:new).and_return(transport)
+    expect(described_class.new(RecordSimilarity::Configuration.new).with(deadline: 1).close).to be_nil
+    expect(transport).to have_received(:close).once
   end
 end

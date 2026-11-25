@@ -2887,16 +2887,18 @@ the code is generated from the file in `crates/similarity-proto` where it is.
 
 **The client retries, and gRPC's own retries are off.** Retries are in one place, the client's `Invoker`, and the
 channel is built with `grpc.enable_retries` at 0, because two layers would multiply the attempts (three of each
-would send an `Evaluate` nine times). The client's layer also does what gRPC's retry configuration cannot: it
-spends one deadline across all the attempts of a call and makes no attempt that the deadline leaves no time for,
-it tells instrumentation about each attempt and the logger about each retry, and a call or a configuration can
-turn retries off. It retries only the statuses the README's table of errors says to retry (`RESOURCE_EXHAUSTED`,
-`UNAVAILABLE`, `ABORTED`, and `DEADLINE_EXCEEDED`), with exponential backoff and jitter. It never retries an
-import, because a stream cannot be replayed, or a health check, because a probe that waits is a wrong probe, and it
-does not retry `CANCELLED`, after which a write may or may not have been stored and the caller is the one to know
-whether to send it again. Retrying an `Evaluate` after one of those statuses is safe: every write is conditional
-on what was read (D35), and the same record sent again after its write did land is accepted against itself and
-not stored, since nothing changed.
+would send an `Evaluate` nine times). The client's layer also does what gRPC's retry configuration cannot: it spends
+one deadline across all the attempts of a call and makes no attempt that the deadline leaves no time for, it tells
+instrumentation about each attempt and the logger about each retry, and a configuration, or a client scoped with
+`Client#with(retries: false)`, can turn retries off. It retries only the statuses the README's table of errors says
+to retry (`RESOURCE_EXHAUSTED`, `UNAVAILABLE`, `ABORTED`, and `DEADLINE_EXCEEDED`), with exponential backoff and
+jitter. It never retries an import, because a stream cannot be replayed, or a health check, because a probe that
+waits is a wrong probe, and it does not retry `CANCELLED`, after which a write may or may not have been stored and
+the caller is the one to know whether to send it again. Retrying an `Evaluate` after one of those statuses is safe:
+every write is conditional on what was read (D35), and the same record sent again after its write did land is
+accepted against itself and not stored, since nothing changed. A call's deadline, its headers, and its retries are
+options of the client that `Client#with` returns, which shares the receiver's channel, and not keywords of each
+method, so that every method's signature fits on one line.
 
 **It copies no rule of judging.** The client checks Ruby types (a field's value is a string, a quantity has a
 number and a unit, a Hash has only the keys it may have) and nothing more: not which fields the schema has, which
