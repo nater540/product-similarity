@@ -43,11 +43,12 @@ module RecordSimilarity
     # @raise [Unavailable] when the vector store cannot be reached
     # @raise [Conflict] when another writer kept changing the record; nothing was written, and it may be sent again
     # @raise [DeadlineExceeded] when the deadline could not be met
-    def evaluate(record, mode: :enforce, threshold: nil, return_vector: false, **)
+    def evaluate(record, mode: :enforce, threshold: nil, return_vector: false,
+                 deadline: :default, metadata: {}, retries: true)
       request = Recordsimilarity::V1::EvaluateRequest.new(record: Wire.record(record_from(record)),
                                                           mode: Wire.write_mode(mode), return_vector:)
       request.threshold = threshold if threshold
-      Wire.evaluation(@invoker.unary(:records, :evaluate, request, **))
+      Wire.evaluation(@invoker.unary(:records, :evaluate, request, deadline:, metadata:, retries:))
     end
 
     # Finds stored records similar to a stored id or to a record, most similar first.
@@ -70,7 +71,8 @@ module RecordSimilarity
     # @raise [Overloaded] when the embedding queue is full
     # @raise [Unavailable] when the vector store cannot be reached
     # @raise [DeadlineExceeded] when the deadline could not be met
-    def find_similar(id: nil, record: nil, brand_id: nil, limit: nil, min_similarity: nil, **)
+    def find_similar(id: nil, record: nil, brand_id: nil, limit: nil, min_similarity: nil,
+                     deadline: :default, metadata: {}, retries: true)
       raise ArgumentError, "give exactly one of id: and record:" if id.nil? == record.nil?
 
       request = Recordsimilarity::V1::FindSimilarRequest.new
@@ -78,7 +80,7 @@ module RecordSimilarity
       request.limit = limit if limit
       request.brand_id = brand_id if brand_id
       request.min_similarity = min_similarity if min_similarity
-      Wire.neighbors(@invoker.unary(:records, :find_similar, request, **))
+      Wire.neighbors(@invoker.unary(:records, :find_similar, request, deadline:, metadata:, retries:))
     end
 
     # Forgets a record, so that its next evaluation starts a new baseline.
@@ -95,10 +97,10 @@ module RecordSimilarity
     # @raise [Conflict] when another writer kept changing the record
     # @raise [Unavailable] when the vector store cannot be reached
     # @raise [DeadlineExceeded] when the deadline could not be met
-    def delete(id, brand_id: nil, **)
+    def delete(id, brand_id: nil, deadline: :default, metadata: {}, retries: true)
       request = Recordsimilarity::V1::DeleteRequest.new(id:)
       request.brand_id = brand_id if brand_id
-      @invoker.unary(:records, :delete, request, **).deleted
+      @invoker.unary(:records, :delete, request, deadline:, metadata:, retries:).deleted
     end
 
     # Finds the stored records a menu item describes, best first, and says whether the best is the same product. Nothing
@@ -121,12 +123,12 @@ module RecordSimilarity
     # @raise [Overloaded] when the embedding queue is full
     # @raise [Unavailable] when the vector store cannot be reached
     # @raise [DeadlineExceeded] when the deadline could not be met
-    def match(menu_item, limit: nil, brand_id: nil, threshold: nil, **)
+    def match(menu_item, limit: nil, brand_id: nil, threshold: nil, deadline: :default, metadata: {}, retries: true)
       request = Recordsimilarity::V1::MatchRequest.new(menu_item: Wire.record(record_from(menu_item)))
       request.limit = limit if limit
       request.brand_id = brand_id if brand_id
       request.threshold = threshold if threshold
-      Wire.match_result(@invoker.unary(:records, :match, request, **))
+      Wire.match_result(@invoker.unary(:records, :match, request, deadline:, metadata:, retries:))
     end
 
     # Reports the model, schema, and thresholds the server runs with.
@@ -139,8 +141,9 @@ module RecordSimilarity
     # @return [Description] the server's description
     # @raise [Unavailable] when the server cannot be reached
     # @raise [DeadlineExceeded] when the deadline could not be met
-    def describe(**)
-      Wire.description(@invoker.unary(:records, :describe, Recordsimilarity::V1::DescribeRequest.new, **))
+    def describe(deadline: :default, metadata: {}, retries: true)
+      request = Recordsimilarity::V1::DescribeRequest.new
+      Wire.description(@invoker.unary(:records, :describe, request, deadline:, metadata:, retries:))
     end
 
     # Closes the channel. A later call opens a new one.
