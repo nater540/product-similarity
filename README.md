@@ -620,6 +620,34 @@ for quantity in response.quantities:
     print(quantity.field, pb.QuantityChange.Name(quantity.change), quantity.factor)
 ```
 
+### From Ruby
+
+The gem `record_similarity` in [`clients/ruby`](clients/ruby/README.md) makes every call of the API with plain Ruby
+values, and keeps the deadlines, retries, instrumentation, and trace propagation in one place. It is generated from
+the `.proto` and decides nothing the server decides (D49). Its README says how to install it from GitHub Packages
+and how to configure it, and has an example of every call, each of which `just ruby-integration` runs against a
+server.
+
+```ruby
+client = RecordSimilarity.client # the server named by RECORD_SIMILARITY_ADDRESS
+
+cartridge = {
+  id: "sku-1",
+  brand_id: "brand-1",
+  fields: {
+    name: "Blue Dream Live Resin Cartridge 1g",
+    category: "Vape Pens > Cartridges",
+    brand: "Tidewater Extracts",
+    description: "A one gram 510-thread cartridge of Blue Dream live resin, a sativa with notes of blueberry and " \
+                 "sweet herbs."
+  },
+  quantities: { weight_per_item: { value: 1, unit: "g" } }
+}
+
+verdict = client.evaluate(cartridge)
+verdict.verdict # => :created, and :accepted when the same record is sent again
+```
+
 ### What `Evaluate` returns
 
 | Request | Verdict | Stored? |
@@ -706,7 +734,7 @@ record: an accepted one is stored and counts as a revision.
 
 Nothing is written when an error is returned.
 
-**Deadlines and cancelled requests.** Set a deadline on every call. What becomes of a request whose caller has
+**Deadlines and canceled requests.** Set a deadline on every call. What becomes of a request whose caller has
 stopped waiting, because its deadline ran out or it hung up, depends on how far it had got:
 
 - **Waiting for the model:** it is passed over. An embedding thread does not compute answers nobody is
@@ -3558,6 +3586,8 @@ crates/
   similarity-runs/      the local record of runs: what was trained and calibrated here
   similarity-server/    config, embedding worker threads, engine, gRPC service, import, audit, anchor backup, calibration, telemetry, and the `record-similarity` binary
   similarity-train/     fine-tuning: data, losses, the training loop, and the `record-similarity-train` binary
+clients/
+  ruby/                 the Ruby client (the gem `record_similarity`), generated from the .proto; it decides nothing
 data/
   calibration.sample.jsonl        synthetic labeled pairs, in the strict format
   calibration.sample.full.jsonl   the same pairs in the full format a data export uses
@@ -3574,7 +3604,7 @@ docs/
   feature-suggestions.md     features that could be added, built and not, the last twelve about production
   plan-features.md           what was built from the first five of them, and what the review of the rest found
   plan-quantity-fields.md    the plan quantities were built from (carried out)
-  plans/                     one plan for each of the other fifteen suggestions, built or not
+  plans/                     one plan for each of the other fifteen suggestions, built or not, and two written since
 models/                 fetched and fine-tuned model directories (ignored by git)
 bruno/                  a Bruno collection: one request for each call, in an order that runs on an empty server
 tools/                  Python, where Python is the right tool, and never at run time

@@ -750,7 +750,7 @@ it "reports not live when the server cannot be reached within the deadline" do .
     gRPC's own retries are off, and why it copies no rule of judging. Note that this is a second language in a
     Rust-first repository (D13, D34), justified because a client belongs in its caller's language, and that nothing
     at run time of the server depends on it.
-  - `docs/plans/README.md`: a row for plan 34.
+  - `docs/plans/README.md`: a row for plan 35.
 
 - [ ] **Step 5: Run every check.** Run: `just ruby-ci && just ci`, then in `clients/ruby`
   `PATHS=../../README.md,../../docs/decisions.md,../../CLAUDE.md bundle exec rake lint:prose`. Expected: all pass,

@@ -250,3 +250,26 @@ ruby-proto:
 # Everything the Ruby client's CI job runs: RuboCop, specs, YARD coverage, generated-code check, prose lint
 ruby-ci:
     cd clients/ruby && bundle install && bundle exec rake
+
+# The Ruby client against a real server: `serve --in-memory` with `config.example.toml` on port 50061, the specs
+# tagged `integration` once it is ready (it has 60 seconds), and the server stopped whether or not they passed (needs
+# the model: `just fetch-model`, then `just export-onnx`)
+ruby-integration:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # Built first and then run as a file, so that the 60 seconds are the server's own: a `cargo run` here would run the
+    # build script again, and the release binary is linked again whenever it does.
+    cargo build --release -q -p similarity-server
+    RUST_LOG=warn target/release/record-similarity serve --in-memory --config config.example.toml --listen 127.0.0.1:50061 &
+    server=$!
+    trap 'kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true' EXIT
+    export RECORD_SIMILARITY_ADDRESS=127.0.0.1:50061
+    cd clients/ruby
+    bundle install --quiet
+    SECONDS=0
+    until bundle exec ruby -Ilib -rrecord_similarity -e 'exit RecordSimilarity.client.health.ready?'; do
+      kill -0 "$server" 2>/dev/null || { echo "the server stopped before it was ready" >&2; exit 1; }
+      (( SECONDS < 60 )) || { echo "the server was not ready within 60 seconds" >&2; exit 1; }
+      sleep 1
+    done
+    bundle exec rspec --tag integration

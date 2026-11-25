@@ -1445,7 +1445,7 @@ it again, and meanwhile reads nothing, which the transport turns into back-press
 around the loop hold one batch, so nothing is buffered without bound. After ten seconds without room the batch's
 records are answered `RESOURCE_EXHAUSTED` and the stream goes on.
 
-**A cancelled stream loses nothing and leaves nothing half done.** The loop runs in its own task. Each record is
+**A canceled stream loses nothing and leaves nothing half done.** The loop runs in its own task. Each record is
 created whole or not at all (one `put`), what was created stays, and the rest was never taken from the stream.
 
 **Where the code is.** `import_stream.rs` is the loop and knows no protobuf: records in on a channel, answers
@@ -1469,7 +1469,7 @@ pass, and every stack hands that to native code. What this service had over the 
 its memory, and one stack for training and serving, not its arithmetic.
 
 **What was tried, in the order of the owner's preference.** Pure Rust first. Candle was no faster than Burn.
-Tract was two to three times faster on one core, but could not analyse the exported graph with variable input
+Tract was two to three times faster on one core, but could not analyze the exported graph with variable input
 sizes and needed a plan per size. Thread count was not the cause: Burn takes the same four milliseconds for a
 short field on one core as on twelve. (That sentence is true of the setting and wrong as a conclusion: Burn
 never puts a short field on a second thread, and how the engines use threads is the largest part of the gap.
@@ -2704,6 +2704,7 @@ half is built it is a unit the table does not know, comparable only with its own
 refused above. A step in `tools/demo.py`. The Bruno requests for the service (`bruno/Quantities`, ten of them)
 were sent to a server by a Python client and not through Bruno's own.
 
+<<<<<<< HEAD
 ## D49. Why the Rust engines are slower was measured, on Linux and x86-64 too, and ONNX Runtime stays
 
 D34 recorded that Burn and candle were several times slower than ONNX Runtime and left it there. On 2026-11-24
@@ -2858,3 +2859,65 @@ should help most on batches, and it touches neither the kernel, nor the threadin
 with AVX-512. Twelve threads on the AMD machine. `load` on x86-64, which is the figure that sizes a server. The
 variable-length problem in tract. ONNX Runtime with its weight packing turned off, to confirm the first cause's
 second half. An issue for Burn about the three causes nobody has filed.
+=======
+## D49. A Ruby client lives beside the `.proto`, is generated from it, and decides nothing
+
+The callers are Ruby. The owner's applications that will send edits and new products to this service are Ruby
+applications, and each of them would otherwise generate stubs from the `.proto`, build protobuf messages by hand,
+and write its own deadlines, retries, and handling of errors, each a little differently. So the repository has a
+client: `clients/ruby`, the gem `record_similarity`, which makes every call of `RecordSimilarity`, `Quantities`,
+and the health service with immutable values (`Data`) in and out. The plan it was built from is
+`docs/plans/35-ruby-client.md`.
+
+**A second language in a Rust-first repository.** D13 and D34 make serving, training, and evaluation Rust, and
+allow another language where it is the best tool for a job. A client belongs in its caller's language: a Rails
+application cannot call a Rust client, and a Ruby one is what each caller would write anyway. Nothing at run time
+of the server depends on it. The server, the trainer, and `just ci` build and read nothing under `clients/`, and
+the gem has a CI job of its own (`just ruby-ci`).
+
+**Here, and not in the callers' repositories.** The `.proto` is the source of truth for the API, and a client kept
+anywhere else drifts from it without anyone noticing. Here a change to the `.proto` and the change it makes to the
+client land in one commit: `just ruby-proto` generates the client's code again, and `rake proto:check`, which
+`just ruby-ci` runs, fails when the code that is checked in is not what the `.proto` generates.
+
+**The generated code is checked in.** The published gem has to carry it, since an application that installs the
+gem has neither the `.proto` nor `grpc-tools`, and a review of a change to the `.proto` then shows, beside it,
+what the change does to the client. It is never edited by hand, and the `.proto` is never copied for the client:
+the code is generated from the file in `crates/similarity-proto` where it is.
+
+**The client retries, and gRPC's own retries are off.** Retries are in one place, the client's `Invoker`, and the
+channel is built with `grpc.enable_retries` at 0, because two layers would multiply the attempts (three of each
+would send an `Evaluate` nine times). The client's layer also does what gRPC's retry configuration cannot: it
+spends one deadline across all the attempts of a call and makes no attempt that the deadline leaves no time for,
+it tells instrumentation about each attempt and the logger about each retry, and a call or a configuration can
+turn retries off. It retries only the statuses the README's table of errors says to retry (`RESOURCE_EXHAUSTED`,
+`UNAVAILABLE`, `ABORTED`, and `DEADLINE_EXCEEDED`), with exponential backoff and jitter. It never retries an
+import, because a stream cannot be replayed, or a health check, because a probe that waits is a wrong probe, and it
+does not retry `CANCELLED`, after which a write may or may not have been stored and the caller is the one to know
+whether to send it again. Retrying an `Evaluate` after one of those statuses is safe: every write is conditional
+on what was read (D35), and the same record sent again after its write did land is accepted against itself and
+not stored, since nothing changed.
+
+**It copies no rule of judging.** The client checks Ruby types (a field's value is a string, a quantity has a
+number and a unit, a Hash has only the keys it may have) and nothing more: not which fields the schema has, which
+are required, whether `min` is above `max`, or which units convert. Those are the server's (D16, D47), and a copy
+would be a second place where a rule is written, which would refuse what the server accepts, or accept what it
+refuses, from the day the two disagree. So an answer from the client is the server's answer. The same holds for
+what it reports: a `CallEvent` carries the call, the attempt, its duration, and its status, and never a record's
+text, its brand, or a score, the rule the server keeps for its spans (D40).
+
+**How it is held.** The specs run every behavior of the transport (deadlines, metadata, retries, errors, trace
+propagation, forking) against a gRPC server in the same process that answers from a script, so they need no
+model and no server. `spec/integration/server_spec.rb` walks the API against a real `serve --in-memory` with
+`config.example.toml`, the way `tools/demo.py` does, and `just ruby-integration` starts that server, waits for it
+to be ready, runs the walk, and stops it whether or not the walk passed. Every example in the gem's README is a
+call the walk makes.
+
+**Not done.** Publishing the gem to GitHub Packages from a version tag, which is the plan's last step. Canceling an
+import whose caller stops reading the answers: the invoker has no way to cancel a call, so the client ends the
+request side of the stream instead, and the call ends when the server has answered what it was sent. Setting up the
+`grpc` gem's own fork support, which the client leaves to the application and names in the error it raises. No
+number about the client was measured: its default deadlines (2 seconds for a call that embeds or writes and for
+`Describe`, 1 for the `Quantities` calls and the health check) are a guess, which the README's `just load` figures
+say is generous.
+>>>>>>> 7755763 (Ruby client: checked against the real server, and documented (D49))

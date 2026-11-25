@@ -91,6 +91,10 @@ changing a design. Infer conventions from the existing code first.
   binary. Keep `grpc.rs` free of decisions.
 - `crates/similarity-train`: fine-tuning (data, losses, schedule, training loop) and the `record-similarity-train`
   binary. The only crate that enables Burn's `autodiff` and `optim`; the server must never depend on it (D13).
+- `clients/ruby`: the Ruby client, the gem `record_similarity` (D49), with its own `Gemfile`, specs, and CI job. Its
+  gRPC code is generated from the `.proto` in place and checked in (`lib/record_similarity/generated`, never edited by
+  hand), and it decides nothing the server decides: it checks Ruby types and leaves every rule of judging (fields,
+  required fields, units) to the server. It is Ruby because its callers are, and nothing the server runs needs it.
 
 ## Things that are easy to get wrong here
 
@@ -440,3 +444,7 @@ changing a design. Infer conventions from the existing code first.
   `./target/release/record-similarity-train --device metal ...`. Continue an interrupted run with `--resume
   <out>.checkpoints/step-NNNNNN` in place of `--base`. Results are NDJSON on stdout, logs NDJSON on stderr.
 - PyTorch referees (need `uv`): `just golden` regenerates both fixtures; `just verify-model <dir>` is optional
+- The Ruby client (Ruby 3.4, from `clients/ruby/.ruby-version`): `just ruby-ci` (RuboCop, specs, YARD coverage, the
+  generated-code check, the prose check); `just ruby-proto` regenerates its code, and a change to the `.proto` runs it
+  in the same commit; `just ruby-integration` runs its integration specs against a `serve --in-memory` it starts and
+  stops (needs the model)
