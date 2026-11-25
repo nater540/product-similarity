@@ -260,8 +260,7 @@ ruby-integration:
     # Built first and then run as a file, so that the 60 seconds are the server's own: a `cargo run` here would run the
     # build script again, and the release binary is linked again whenever it does.
     cargo build --release -q -p similarity-server
-    RUST_LOG=warn target/release/record-similarity serve --in-memory --config config.example.toml \
-      --listen 127.0.0.1:50061 &
+    RUST_LOG=warn target/release/record-similarity serve --in-memory --config config.example.toml --listen 127.0.0.1:50061 &
     server=$!
     trap 'kill "$server" 2>/dev/null || true; wait "$server" 2>/dev/null || true' EXIT
     export RECORD_SIMILARITY_ADDRESS=127.0.0.1:50061

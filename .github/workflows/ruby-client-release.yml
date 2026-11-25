@@ -1,6 +1,6 @@
 name: ruby client release
 
-# Only a pushed tag of this component publishes; the tag's version is checked against `version.rb` before anything is built.
+# Only a pushed tag of this component publishes, and its version is checked against `version.rb` before any build.
 on:
   push:
     tags: ["ruby-client-v*"]
@@ -22,13 +22,21 @@ jobs:
           bundler-cache: true
           working-directory: clients/ruby
       - run: bundle exec rake
-      - run: bundle exec rake "release:check_tag[${{ github.ref_name }}]"
+      - name: check the tag against the version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: bundle exec rake "release:check_tag[$TAG]"
       - run: gem build record_similarity.gemspec
-      # The credentials file must be mode 0600 or `gem push` ignores it; the token is written by printf and never echoed.
+      # `gem push` ignores a credentials file that is not mode 0600; printf writes the token and never echoes it.
       - name: write gem credentials
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p ~/.gem
-          printf -- '---\n:github: Bearer %s\n' "${{ secrets.GITHUB_TOKEN }}" > ~/.gem/credentials
+          printf -- '---\n:github: Bearer %s\n' "$TOKEN" > ~/.gem/credentials
           chmod 0600 ~/.gem/credentials
-      # The host comes from the repository owner so the workflow follows a move; the gemspec's `allowed_push_host` makes a push elsewhere fail.
-      - run: gem push --key github --host "https://rubygems.pkg.github.com/${{ github.repository_owner }}" record_similarity-*.gem
+      # The host follows the repository's owner; the gemspec's `allowed_push_host` makes a push elsewhere fail.
+      - name: push the gem
+        env:
+          HOST: https://rubygems.pkg.github.com/${{ github.repository_owner }}
+        run: gem push --key github --host "$HOST" record_similarity-*.gem

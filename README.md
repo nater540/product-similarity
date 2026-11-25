@@ -638,8 +638,7 @@ cartridge = {
     name: "Blue Dream Live Resin Cartridge 1g",
     category: "Vape Pens > Cartridges",
     brand: "Tidewater Extracts",
-    description: "A one gram 510-thread cartridge of Blue Dream live resin, a sativa with notes of blueberry and " \
-                 "sweet herbs."
+    description: "A one gram 510-thread cartridge of Blue Dream live resin, a sativa with notes of blueberry and sweet herbs."
   },
   quantities: { weight_per_item: { value: 1, unit: "g" } }
 }
