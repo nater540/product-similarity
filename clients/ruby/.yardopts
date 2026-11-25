@@ -1,0 +1,2 @@
+--markup markdown --no-private
+--exclude lib/record_similarity/generated lib/**/*.rb - README.md

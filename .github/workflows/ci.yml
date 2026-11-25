@@ -111,3 +111,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: EmbarkStudios/cargo-deny-action@v2
+
+  # The Ruby client: RuboCop, specs, YARD coverage, the prose check, and that the generated code matches the `.proto`.
+  ruby-client:
+    name: ruby client
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clients/ruby
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          bundler-cache: true
+          working-directory: clients/ruby
+      - run: bundle exec rake

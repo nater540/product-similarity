@@ -1,0 +1,9 @@
+source "https://rubygems.org"
+
+gemspec
+gem "rake", "~> 13.0"
+
+# Held back to releases at least two weeks old on 2026-11-25 (the newest are grpc 1.85.4 and rubocop 1.93.0).
+gem "grpc", "1.85.0"
+gem "grpc-tools", "1.85.0"
+gem "rubocop", "1.92.2"

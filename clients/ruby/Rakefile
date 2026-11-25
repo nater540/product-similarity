@@ -1,0 +1,43 @@
+require "rspec/core/rake_task"
+require "rubocop/rake_task"
+require "fileutils"
+
+$LOAD_PATH.unshift File.expand_path("lib", __dir__)
+require "record_similarity/tasks/proto"
+require "record_similarity/tasks/prose"
+
+RSpec::Core::RakeTask.new(:spec) { |t| t.rspec_opts = "--tag ~integration" }
+RuboCop::RakeTask.new
+
+namespace :proto do
+  desc "Regenerate lib/record_similarity/generated from the server's .proto"
+  task :generate do
+    dir = RecordSimilarity::Tasks::Proto::GENERATED
+    FileUtils.rm_rf(dir)
+    RecordSimilarity::Tasks::Proto.generate(into: dir)
+  end
+
+  desc "Fail when the generated code is stale"
+  task :check do
+    stale = RecordSimilarity::Tasks::Proto.stale_files
+    abort "stale generated files (run rake proto:generate):\n#{stale.join("\n")}" unless stale.empty?
+  end
+end
+
+namespace :lint do
+  desc "Refuse dashes and British spellings (extra comma-separated PATHS are checked too)"
+  task :prose do
+    paths = RecordSimilarity::Tasks::Prose::DEFAULT_PATHS + ENV.fetch("PATHS", "").split(",").map(&:strip)
+    findings = RecordSimilarity::Tasks::Prose.check(paths)
+    abort findings.join("\n") unless findings.empty?
+  end
+end
+
+desc "Documentation must be complete"
+task :yard do
+  out = `yard stats --list-undoc`
+  puts out
+  abort "documentation is not at 100%" unless out.include?("100.00% documented")
+end
+
+task default: %i[rubocop spec yard proto:check lint:prose]

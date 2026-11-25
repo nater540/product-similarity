@@ -242,3 +242,11 @@ demo *args:
 # Talk to a running server: `just client evaluate sku-1 data/examples/gummies.json`
 client *args:
     cargo run --release -q -p similarity-server --example client -- {{ args }}
+
+# Regenerate the Ruby client's gRPC code from the .proto (needs Ruby 3.4)
+ruby-proto:
+    cd clients/ruby && bundle install && bundle exec rake proto:generate
+
+# Everything the Ruby client's CI job runs: RuboCop, specs, YARD coverage, generated-code check, prose lint
+ruby-ci:
+    cd clients/ruby && bundle install && bundle exec rake
