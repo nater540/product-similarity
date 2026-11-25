@@ -53,8 +53,10 @@ class FakeServer
 
   # @return [String] `127.0.0.1:PORT`
   attr_reader :address
-  # @return [Array<Array>] `[method, request, metadata]` for each call; a streaming call's request is an Array
-  attr_reader :received
+
+  # @return [Array<Array>] a copy of `[method, request, metadata]` for each call so far; a streaming call's request
+  #   is an Array
+  def received = @lock.synchronize { @received.dup }
 
   # @yieldparam script [Script] where the spec writes what each call does
   # @return [FakeServer] the running server
@@ -77,7 +79,10 @@ class FakeServer
     [Recordsimilarity::V1::RecordSimilarity::Service, Recordsimilarity::V1::Quantities::Service,
      Grpc::Health::V1::Health::Service].each { |base| @server.handle(scripted(base)) }
     @thread = Thread.new { @server.run }
-    @server.wait_till_running(5)
+    return if @server.wait_till_running(5)
+
+    stop
+    raise "the fake server did not start within 5 seconds"
   end
 
   # Stops the server; safe to call twice.
@@ -149,10 +154,11 @@ module FakeServerClients
   end
 
   # @param sleeper [#call] receives each backoff in seconds instead of sleeping
+  # @param settings [Hash] other configuration settings to change, such as `metadata:`
   # @param retry_overrides [Hash] changes merged into the `RetryPolicy`, such as `jitter: :none`
   # @return [RecordSimilarity::Invoker] an invoker of the fake server
-  def invoker_for(server, sleeper:, **retry_overrides)
-    config = config_for(server, retry_policy: retry_overrides)
+  def invoker_for(server, sleeper:, settings: {}, **retry_overrides)
+    config = config_for(server, retry_policy: retry_overrides, **settings)
     RecordSimilarity::Invoker.new(config, RecordSimilarity::Transport.new(config), sleeper:)
   end
 end

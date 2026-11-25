@@ -5,6 +5,9 @@ require_relative "record_similarity/configuration"
 require_relative "record_similarity/values"
 require_relative "record_similarity/results"
 require_relative "record_similarity/wire"
+require_relative "record_similarity/instrumentation"
+require_relative "record_similarity/transport"
+require_relative "record_similarity/invoker"
 
 # A client for the record-similarity gRPC server.
 module RecordSimilarity
