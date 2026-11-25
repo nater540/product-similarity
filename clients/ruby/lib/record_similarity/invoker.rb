@@ -45,10 +45,7 @@ module RecordSimilarity
           error = Errors.from_grpc(e, attempts: attempt)
           ended = now
           wait = retry_wait(method, error, attempt, limit, retries)
-          log_retry(method, attempt, error.code, wait) if wait
-          @sleeper.call(wait) if wait
-          # Decided after the sleep, so an overshoot past the deadline never leaves an event claiming a retry.
-          retrying = !wait.nil? && !(limit && now >= limit)
+          retrying = wait_out(wait, method, attempt, error.code, limit)
           publish(service:, method:, attempt:, started:, ended:, status: error.code, retrying:)
           raise error unless retrying
         else
@@ -87,6 +84,15 @@ module RecordSimilarity
 
     def prepare(service, method, deadline, metadata)
       [@transport.stub(service), headers_for(method, metadata), limit_for(method, deadline)]
+    end
+
+    # Sleeps the wait, then decides: after the sleep, so an overshoot past the deadline never claims a retry.
+    def wait_out(wait, method, attempt, status, limit)
+      return false unless wait
+
+      log_retry(method, attempt, status, wait)
+      @sleeper.call(wait)
+      !(limit && now >= limit)
     end
 
     def now = @clock.call(Process::CLOCK_MONOTONIC)
