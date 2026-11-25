@@ -109,6 +109,28 @@ RSpec.describe RecordSimilarity::Configuration do
     expect { refused(tls: :mtls) }.to raise_error(RecordSimilarity::ConfigurationError, /tls/)
   end
 
+  it "refuses a setting of the wrong Ruby type, naming the attribute, instead of failing later" do
+    { deadlines: nil, retry_policy: 3, metadata: nil, channel_args: [], interceptors: {}, instrumentation: nil }
+      .each do |name, value|
+      expect { refused(name => value) }.to raise_error(RecordSimilarity::ConfigurationError, /\A#{name}: /)
+    end
+  end
+
+  it "refuses a metadata provider or an instrumentation entry that cannot be called, naming it" do
+    expect do
+      refused(metadata_provider: :nope)
+    end.to raise_error(RecordSimilarity::ConfigurationError, /metadata_provider/)
+    expect { refused(instrumentation: [-> {}, "x"]) }
+      .to raise_error(RecordSimilarity::ConfigurationError, /instrumentation\[1\]/)
+    expect(refused(metadata_provider: ->(_method) { {} }, instrumentation: [-> {}])).to be_a(described_class)
+  end
+
+  it "refuses an interceptor that is not a GRPC::ClientInterceptor, naming its index" do
+    expect { refused(interceptors: [GRPC::ClientInterceptor.new, Object.new]) }
+      .to raise_error(RecordSimilarity::ConfigurationError, /interceptors\[1\]/)
+    expect(refused(interceptors: [GRPC::ClientInterceptor.new])).to be_a(described_class)
+  end
+
   it "refuses an unknown option to with" do
     expect { refused(bogus: 1) }.to raise_error(RecordSimilarity::ConfigurationError, /bogus/)
   end

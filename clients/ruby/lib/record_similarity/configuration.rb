@@ -239,6 +239,7 @@ module RecordSimilarity
     # @return [Configuration] self
     # @raise [ConfigurationError] naming the first setting that is refused and its value
     def validate!
+      validate_types!
       validate_target!
       validate_deadlines!
       validate_retry_policy!
@@ -265,6 +266,28 @@ module RecordSimilarity
 
     def refuse(path, value, why)
       raise ConfigurationError, "#{path}: #{value.inspect} #{why}"
+    end
+
+    def validate_types!
+      refuse("deadlines", deadlines, "must be a Deadlines") unless deadlines.is_a?(Deadlines)
+      refuse("retry_policy", retry_policy, "must be a RetryPolicy") unless retry_policy.is_a?(RetryPolicy)
+      { metadata:, channel_args: }.each { |name, value| refuse(name, value, "must be a Hash") unless value.is_a?(Hash) }
+      { interceptors:, instrumentation: }.each do |name, value|
+        refuse(name, value, "must be an Array") unless value.is_a?(Array)
+      end
+      validate_callables!
+    end
+
+    def validate_callables!
+      refuse("metadata_provider", metadata_provider, "must respond to call") unless
+        metadata_provider.nil? || metadata_provider.respond_to?(:call)
+      instrumentation.each_with_index do |entry, i|
+        refuse("instrumentation[#{i}]", entry, "must respond to call") unless entry.respond_to?(:call)
+      end
+      interceptors.each_with_index do |entry, i|
+        refuse("interceptors[#{i}]", entry, "must be a GRPC::ClientInterceptor") unless
+          entry.is_a?(GRPC::ClientInterceptor)
+      end
     end
 
     def validate_target!
