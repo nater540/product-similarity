@@ -1,4 +1,7 @@
+require "json"
+
 require_relative "configuration"
+require_relative "import_summary"
 require_relative "invoker"
 require_relative "transport"
 require_relative "values"
@@ -146,6 +149,62 @@ module RecordSimilarity
       Wire.description(@invoker.unary(:records, :describe, request, deadline:, metadata:, retries:))
     end
 
+    # Creates records the server does not hold yet, as one stream. A record already stored is left exactly as it is, so
+    # an import is safe to run twice. The records are read lazily, one at a time as the stream asks, so a catalog is
+    # never held in memory. An import is never retried, because a stream cannot be replayed.
+    #
+    # @example Load records and report what was refused
+    #   summary = client.import(records) { |result| warn result.message if result.failed? }
+    #   summary.ok?
+    # @param records [Enumerable<ImportRecord, Record, Hash>] what to create; a Hash is one line of the export file
+    #   (`id`, `brand_id`, `record`, and optionally `anchor`, written as symbols or strings)
+    # @param deadline [:default, Numeric, Time, nil] the configured default (none unless set), seconds from now, an
+    #   instant, or none
+    # @param metadata [Hash] headers for this call, over those of the configuration and its provider
+    # @yieldparam result [ImportResult] each record's answer, as it arrives
+    # @return [ImportSummary] the counts
+    # @raise [ArgumentError] for an item of another kind, or a Hash that is not an export line, when the stream reaches
+    #   it; the stream ends there, and the server keeps what it was already given
+    # @raise [Unavailable] when the server or its vector store cannot be reached
+    # @raise [DeadlineExceeded] when the deadline could not be met
+    def import(records, deadline: :default, metadata: {}, &)
+      refusal = nil
+      requests = Enumerator.new do |out|
+        records.each_with_index { |item, index| out << import_request(item, index) }
+      rescue ArgumentError => e
+        refusal = e # gRPC reads requests on its own thread and would bury this; end the stream and raise it here
+      end
+      begin
+        summary = tally(@invoker.stream(:records, :import, requests, deadline:, metadata:), &)
+      rescue CallError => e
+        raise refusal || e
+      end
+      raise refusal if refusal
+
+      summary
+    end
+
+    # Imports a file of the export format: one JSON object per line with the keys `id`, `brand_id`, `record`, and
+    # optionally `anchor`. Blank lines are skipped. Every line is checked first, and nothing is sent if one is refused;
+    # the file is then streamed, so it is never held in memory.
+    #
+    # @example
+    #   client.import_file("export.ndjson").ok?
+    # @param path [String] the file
+    # @param deadline [:default, Numeric, Time, nil] as for {#import}
+    # @param metadata [Hash] headers for this call, over those of the configuration and its provider
+    # @yieldparam result [ImportResult] each record's answer, as it arrives
+    # @return [ImportSummary] the counts
+    # @raise [ArgumentError] naming the line, for one that is not a JSON object, has no `record`, has a key other than
+    #   the four, or holds a record the client refuses
+    # @raise [Unavailable] when the server or its vector store cannot be reached
+    # @raise [DeadlineExceeded] when the deadline could not be met
+    def import_file(path, deadline: :default, metadata: {}, &)
+      export_lines(path) { |line, number| export_entry(line, number) }
+      lines = Enumerator.new { |out| export_lines(path) { |line, number| out << export_entry(line, number) } }
+      import(lines, deadline:, metadata:, &)
+    end
+
     # Closes the channel. A later call opens a new one.
     #
     # @example
@@ -157,6 +216,84 @@ module RecordSimilarity
     end
 
     private
+
+    EXPORT_KEYS = %w[id brand_id record anchor].freeze
+    private_constant :EXPORT_KEYS
+
+    # Reads the stream's answers once, which is the one call, counting them and handing each to the block.
+    def tally(responses)
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      counts = Hash.new(0)
+      failures = []
+      responses.each do |response|
+        result = Wire.import_result(response)
+        counts[result.outcome] += 1
+        failures << result if result.failed?
+        yield result if block_given?
+      end
+      ImportSummary.new(sent: counts.values.sum, created: counts[:created], exists: counts[:exists],
+                        failed: failures.size, failures: failures.freeze,
+                        elapsed_s: Process.clock_gettime(Process::CLOCK_MONOTONIC) - started)
+    end
+
+    def import_request(item, index)
+      import = case item
+               when ImportRecord then item
+               when Record then ImportRecord.new(record: item)
+               when Hash then export_record(item)
+               else raise ArgumentError, "import item #{index} must be an ImportRecord, a Record, or a Hash, " \
+                                         "got #{item.class}"
+               end
+      request = Recordsimilarity::V1::ImportRequest.new(record: Wire.record(import.record))
+      request.anchor = Wire.original(import.anchor) if import.anchor
+      request
+    end
+
+    # One export line as an ImportRecord. The line's `record` and `anchor` hold field values (strings) and quantities
+    # (objects) side by side; the id and brand are the line's own.
+    def export_record(line)
+      line = line.transform_keys(&:to_s)
+      unknown = line.keys - EXPORT_KEYS
+      unless unknown.empty?
+        raise ArgumentError, "unknown key `#{unknown.first}`; an export line has #{EXPORT_KEYS.join(', ')}"
+      end
+      raise ArgumentError, "an export line needs a `record` object" unless line["record"].is_a?(Hash)
+
+      fields, quantities = split_values(line["record"])
+      record = Record.new(id: line["id"], brand_id: line["brand_id"], fields:, quantities:)
+      ImportRecord.new(record:, anchor: export_anchor(line["anchor"]))
+    end
+
+    def export_anchor(anchor)
+      return if anchor.nil?
+      raise ArgumentError, "`anchor` must be an object" unless anchor.is_a?(Hash)
+
+      fields, quantities = split_values(anchor)
+      Original.new(fields:, quantities:)
+    end
+
+    def split_values(values)
+      quantities, fields = values.partition { |_name, value| value.is_a?(Hash) }.map(&:to_h)
+      [fields, quantities]
+    end
+
+    # Yields each non-blank line of the file with its 1-based number.
+    def export_lines(path)
+      File.foreach(path).with_index(1) { |line, number| yield line, number unless line.strip.empty? }
+    end
+
+    def export_entry(line, number)
+      parsed = JSON.parse(line)
+      raise ArgumentError, "an export line must be a JSON object" unless parsed.is_a?(Hash)
+
+      export_record(parsed)
+    rescue JSON::ParserError => e
+      raise ArgumentError, "line #{number}: not valid JSON (#{e.message})"
+    rescue ArgumentError => e
+      raise if e.message.start_with?("line ")
+
+      raise ArgumentError, "line #{number}: #{e.message}"
+    end
 
     # The one place a Hash becomes a Record, so string keys at the top level work everywhere.
     def record_from(value)

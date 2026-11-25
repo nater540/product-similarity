@@ -118,6 +118,7 @@ RSpec.describe RecordSimilarity::Client do
     client.describe(metadata: { "X-Call" => "yes" }, deadline: 3)
     expect(server.received.last.last).to include("x-call" => "yes")
     slow = serve { |s| s.describe.answer(description_pb, sleep: 1) }
-    expect { client_for(slow).describe(deadline: 0.1, retries: false) }.to raise_error(RecordSimilarity::DeadlineExceeded)
+    expect { client_for(slow).describe(deadline: 0.1, retries: false) }
+      .to raise_error(RecordSimilarity::DeadlineExceeded)
   end
 end
