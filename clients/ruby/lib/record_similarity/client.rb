@@ -2,7 +2,9 @@ require "json"
 
 require_relative "configuration"
 require_relative "import_summary"
+require_relative "health"
 require_relative "invoker"
+require_relative "quantities"
 require_relative "transport"
 require_relative "values"
 require_relative "wire"
@@ -202,6 +204,24 @@ module RecordSimilarity
       export_lines(path) { |line, number| export_entry(line, number) }
       lines = Enumerator.new { |out| export_lines(path) { |line, number| out << export_entry(line, number) } }
       import(lines, deadline:, metadata:, &)
+    end
+
+    # The `Quantities` service: comparing, converting, and reading amounts. It shares this client's channel.
+    #
+    # @example
+    #   client.quantities.units
+    # @return [Quantities] the same object on every call
+    def quantities
+      @quantities ||= Quantities.new(@invoker, @config)
+    end
+
+    # The health service: liveness and readiness probes. It shares this client's channel.
+    #
+    # @example
+    #   client.health.ready?
+    # @return [Health] the same object on every call
+    def health
+      @health ||= Health.new(@invoker)
     end
 
     # Closes the channel. A later call opens a new one.
