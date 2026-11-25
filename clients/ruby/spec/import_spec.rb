@@ -66,17 +66,35 @@ RSpec.describe "RecordSimilarity::Client#import" do
 
   it "reads an enumerable lazily, taking no record before the stream asks for it" do
     server = serve { |s| answering(s) }
-    taken = []
+    release = Queue.new
     source = Enumerator.new do |out|
-      %w[1 2 3].each do |id|
-        taken << id
-        out << rec(id)
+      out << rec("1")
+      # An implementation that reads everything first blocks here, before any answer can fill the queue.
+      raise "the source was drained before the first answer arrived" unless release.pop(timeout: 2)
+
+      out << rec("2")
+    end
+    seen = []
+    client_for(server).import(source) do |result|
+      seen << result.id
+      release << true
+    end
+    expect(seen).to eq(%w[1 2])
+    expect(server.received.size).to eq(1)
+  end
+
+  it "stops pulling records when the caller's block raises" do
+    server = serve { |s| answering(s) }
+    taken = 0
+    source = Enumerator.new do |out|
+      5000.times do |i|
+        taken += 1
+        out << rec(i.to_s)
       end
     end
-    expect(taken).to be_empty
-    client_for(server).import(source)
-    expect(taken).to eq(%w[1 2 3])
-    expect(server.received.size).to eq(1)
+    expect { client_for(server).import(source) { raise "enough" } }.to raise_error("enough")
+    sleep 0.5
+    expect(taken).to be < 500
   end
 
   it "accepts ImportRecord, Record, and export hashes, with string or symbol keys" do
@@ -103,9 +121,8 @@ RSpec.describe "RecordSimilarity::Client#import" do
   end
 
   it "never retries an import, even for a status the policy would retry" do
-    server = serve { |s| s.import.fail_with(GRPC::Unavailable, times: 3) }
+    server = serve { |s| s.import.fail_with(GRPC::Unavailable).then_answer(V1::ImportResponse.new(id: "1")) }
     expect { client_for(server).import([rec("1")]) }.to raise_error(RecordSimilarity::Unavailable)
-    expect(server.received).to be_empty
   end
 
   describe "#import_file" do
@@ -128,7 +145,7 @@ RSpec.describe "RecordSimilarity::Client#import" do
       server = serve { |s| answering(s) }
       client = client_for(server)
       expect { client.import_file(write_tmp(%({"id": "1", "record": {"name": "A"}}\n{oops\n))) }
-        .to raise_error(ArgumentError, /line 2.*JSON/)
+        .to raise_error(ArgumentError, /\Aline 2: not valid JSON\z/)
       expect { client.import_file(write_tmp(%([1]\n))) }.to raise_error(ArgumentError, /line 1.*object/)
       expect { client.import_file(write_tmp(%({"id": "1"}\n))) }.to raise_error(ArgumentError, /line 1.*record/)
       expect(server.received).to be_empty

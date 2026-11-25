@@ -168,18 +168,17 @@ module RecordSimilarity
     # @raise [Unavailable] when the server or its vector store cannot be reached
     # @raise [DeadlineExceeded] when the deadline could not be met
     def import(records, deadline: :default, metadata: {}, &)
-      refusal = nil
-      requests = Enumerator.new do |out|
-        records.each_with_index { |item, index| out << import_request(item, index) }
-      rescue ArgumentError => e
-        refusal = e # gRPC reads requests on its own thread and would bury this; end the stream and raise it here
-      end
+      state = { stopped: false, refusal: nil }
       begin
-        summary = tally(@invoker.stream(:records, :import, requests, deadline:, metadata:), &)
+        summary = tally(@invoker.stream(:records, :import, import_requests(records, state), deadline:, metadata:), &)
       rescue CallError => e
-        raise refusal || e
+        raise state[:refusal] || e
+      ensure
+        # shortcut: Invoker#stream has no way to cancel the call, so a caller that leaves early stops the request side
+        # (the call then half-closes and ends); cancel the operation too if #stream ever exposes it.
+        state[:stopped] = true
       end
-      raise refusal if refusal
+      raise state[:refusal] if state[:refusal]
 
       summary
     end
@@ -219,6 +218,20 @@ module RecordSimilarity
 
     EXPORT_KEYS = %w[id brand_id record anchor].freeze
     private_constant :EXPORT_KEYS
+
+    # The request side of an import. gRPC reads it on its own thread and would bury an ArgumentError as UnknownStatus,
+    # so a refusal ends the stream and is kept in `state` for the caller's thread; `state[:stopped]` ends it early.
+    def import_requests(records, state)
+      Enumerator.new do |out|
+        records.each_with_index do |item, index|
+          break if state[:stopped]
+
+          out << import_request(item, index)
+        end
+      rescue ArgumentError => e
+        state[:refusal] = e
+      end
+    end
 
     # Reads the stream's answers once, which is the one call, counting them and handing each to the block.
     def tally(responses)
@@ -287,11 +300,9 @@ module RecordSimilarity
       raise ArgumentError, "an export line must be a JSON object" unless parsed.is_a?(Hash)
 
       export_record(parsed)
-    rescue JSON::ParserError => e
-      raise ArgumentError, "line #{number}: not valid JSON (#{e.message})"
+    rescue JSON::ParserError
+      raise ArgumentError, "line #{number}: not valid JSON"
     rescue ArgumentError => e
-      raise if e.message.start_with?("line ")
-
       raise ArgumentError, "line #{number}: #{e.message}"
     end
 
