@@ -5,6 +5,10 @@ module RecordSimilarity
   # Raised when the client's configuration is refused, with a message that names the attribute path and the value.
   class ConfigurationError < Error; end
 
+  # Raised when a process builds a gRPC channel after the client was used in the process it forked from, which grpc
+  # refuses unless it was set up for forking.
+  class ForkError < Error; end
+
   # An error the server answered a call with, keeping what its gRPC status carried.
   class CallError < Error
     # @return [Symbol] the status code's lower-case name, such as `:resource_exhausted`

@@ -6,7 +6,11 @@ require_relative "trace_propagation"
 
 module RecordSimilarity
   # Owns the gRPC channel and the three stubs built on it. Nothing connects until a stub is first asked for, and a
-  # process that forks gets a channel of its own, because a channel's sockets and threads do not survive a fork.
+  # process that forks gets a channel of its own, because a channel's sockets and threads do not survive a fork. That
+  # holds when no channel was built before the fork (a pre-forking server such as Puma or Unicorn that first uses the
+  # client in a worker). grpc itself refuses to create a channel in a child of a process that had created one, unless
+  # `GRPC_ENABLE_FORK_SUPPORT=1` is set (Linux only) and the `GRPC.prefork` and `GRPC.postfork_*` hooks are called; the
+  # transport then raises {ForkError} saying so.
   class Transport
     # The stub class of each service name.
     STUBS = {
@@ -32,6 +36,7 @@ module RecordSimilarity
     # @param service [Symbol] `:records`, `:quantities`, or `:health`
     # @return [GRPC::ClientStub] the stub, the same object on every call until the process id changes
     # @raise [ArgumentError] for any other service
+    # @raise [ForkError] when the process forked after a channel was built and grpc is not set up for that
     def stub(service)
       builder = STUBS.fetch(service) { raise ArgumentError, "unknown service #{service.inspect}" }
       @mutex.synchronize do
@@ -78,6 +83,12 @@ module RecordSimilarity
     # One channel serves all three stubs, so there is one connection and one set of keepalives to the server.
     def channel
       @channel ||= GRPC::ClientStub.setup_channel(nil, @config.address, credentials, channel_args)
+    rescue RuntimeError => e
+      raise unless e.message.include?("GRPC_ENABLE_FORK_SUPPORT")
+
+      raise ForkError, "the client was used before this process forked, and grpc then refuses to open a channel: " \
+                       "set GRPC_ENABLE_FORK_SUPPORT=1 (Linux only) and call GRPC.prefork, GRPC.postfork_child and " \
+                       "GRPC.postfork_parent around the fork, or make the first call after the fork (#{e.message})"
     end
 
     def interceptors

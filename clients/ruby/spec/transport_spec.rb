@@ -25,6 +25,42 @@ RSpec.describe RecordSimilarity::Transport do
     expect(transport.stub(:records)).not_to equal(first)
   end
 
+  # Runs the block in a real forked child and returns its exit status: 0 when the block returns, 1 when it raises,
+  # 2 when it raises a ForkError whose message names the grpc requirement.
+  def in_child
+    pid = fork do
+      yield
+      exit!(0)
+    rescue RecordSimilarity::ForkError => e
+      exit!(e.message.include?("GRPC_ENABLE_FORK_SUPPORT=1") && e.message.include?("GRPC.prefork") ? 2 : 1)
+    rescue Exception # rubocop:disable Lint/RescueException
+      exit!(1)
+    end
+    Process.wait2(pid).last.exitstatus
+  end
+
+  # The spec process has built channels already, so a parent that never built one needs a process of its own.
+  it "builds a channel in a really forked child when the parent never built one", skip: !Process.respond_to?(:fork) do
+    script = <<~RUBY
+      require "record_similarity"
+      require "record_similarity/transport"
+      transport = RecordSimilarity::Transport.new(RecordSimilarity::Configuration.new)
+      pid = fork { exit!(transport.stub(:records) ? 0 : 1) }
+      exit!(Process.wait2(pid).last.exitstatus)
+    RUBY
+    lib = File.expand_path("../lib", __dir__)
+    pid = Process.spawn(RbConfig.ruby, "-I", lib, "-e", script, %i[out err] => File::NULL)
+    expect(Process.wait2(pid).last.exitstatus).to eq(0)
+  end
+
+  it "explains what grpc needs when the client was used before the process forked",
+     skip: !Process.respond_to?(:fork) || ENV["GRPC_ENABLE_FORK_SUPPORT"] == "1" do
+    transport = described_class.new(config)
+    transport.stub(:records)
+    expect(in_child { transport.stub(:records) }).to eq(2)
+    expect(in_child { described_class.new(config).stub(:records) }).to eq(2)
+  end
+
   it "gives each service its own stub on one shared channel and refuses an unknown service" do
     transport = described_class.new(config)
     stubs = %i[records quantities health].map { |name| transport.stub(name) }
