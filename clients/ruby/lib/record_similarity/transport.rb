@@ -78,6 +78,26 @@ module RecordSimilarity
       args.merge(@config.channel_args)
     end
 
+    # Older grpc releases (1.81 among them) run a stub's interceptors last one first, and newer ones in the order
+    # given, so the installed grpc is asked once which it does, to keep trace propagation first on both.
+    #
+    # @return [Boolean] whether grpc runs the first interceptor of a stub's list first
+    def self.grpc_runs_interceptors_in_order?
+      return @grpc_runs_interceptors_in_order unless @grpc_runs_interceptors_in_order.nil?
+
+      seen = []
+      probes = %i[first second].map do |name|
+        Object.new.tap do |probe|
+          probe.define_singleton_method(:request_response) do |**, &call|
+            seen << name
+            call.call
+          end
+        end
+      end
+      GRPC::InterceptionContext.new(probes).intercept!(:request_response) { nil }
+      @grpc_runs_interceptors_in_order = seen.first == :first
+    end
+
     private
 
     # One channel serves all three stubs, so there is one connection and one set of keepalives to the server.
@@ -86,15 +106,17 @@ module RecordSimilarity
     rescue RuntimeError => e
       raise unless e.message.include?("GRPC_ENABLE_FORK_SUPPORT")
 
-      raise ForkError, "the client was used before this process forked, and grpc then refuses to open a channel: " \
-                       "set GRPC_ENABLE_FORK_SUPPORT=1 (Linux only) and call GRPC.prefork, GRPC.postfork_child and " \
-                       "GRPC.postfork_parent around the fork, or make the first call after the fork (#{e.message})"
+      advice = ["the client was used before this process forked, and grpc then refuses to open a channel:",
+                "set GRPC_ENABLE_FORK_SUPPORT=1 (Linux only) and call GRPC.prefork, GRPC.postfork_child and",
+                "GRPC.postfork_parent around the fork, or make the first call after the fork (#{e.message})"]
+      raise ForkError, advice.join(" ")
     end
 
     def interceptors
       own = TracePropagation.new if @config.trace_propagation == :always ||
                                     (@config.trace_propagation == :auto && TracePropagation.available?)
-      [own, *@config.interceptors].compact
+      ordered = [own, *@config.interceptors].compact
+      self.class.grpc_runs_interceptors_in_order? ? ordered : ordered.reverse
     end
 
     # In a child process the inherited channel is dropped and never closed, because closing a channel that the parent
