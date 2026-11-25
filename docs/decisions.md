@@ -2910,11 +2910,13 @@ text, its brand, or a score, the rule the server keeps for its spans (D40).
 propagation, forking) against a gRPC server in the same process that answers from a script, so they need no
 model and no server. `spec/integration/server_spec.rb` walks the API against a real `serve --in-memory` with
 `config.example.toml`, the way `tools/demo.py` does, and `just ruby-integration` starts that server, waits for it
-to be ready, runs the walk, and stops it whether or not the walk passed. Every example in the gem's README is a
-call the walk makes.
+to be ready, runs the walk, and stops it whether or not the walk passed. Every example under "Calls" in the gem's
+README is a call the walk makes.
 
-**Not done.** Publishing the gem to GitHub Packages from a version tag, which is the plan's last step. Canceling an
-import whose caller stops reading the answers: the invoker has no way to cancel a call, so the client ends the
+Publishing the gem to GitHub Packages from a version tag, the plan's last step, is built
+(`.github/workflows/ruby-client-release.yml`) and has not yet run: the first pushed `ruby-client-v` tag is its check.
+
+**Not done.** Canceling an import whose caller stops reading the answers: the invoker has no way to cancel a call, so the client ends the
 request side of the stream instead, and the call ends when the server has answered what it was sent. Setting up the
 `grpc` gem's own fork support, which the client leaves to the application and names in the error it raises. No
 number about the client was measured: its default deadlines (2 seconds for a call that embeds or writes and for
