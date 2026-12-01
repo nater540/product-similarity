@@ -9,5 +9,7 @@
 .env
 .idea/
 .DS_Store
+# Production product data and what is derived from it: real ids and product text, kept on this machine only.
+/production-data/
 # Recorded runs (`--runs`): what was trained and calibrated here. They name data files and brands, and stay local.
 /runs/

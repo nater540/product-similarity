@@ -6,7 +6,7 @@ and trained in [Burn](https://burn.dev), run by ONNX Runtime), compared with the
 rejected against calibrated thresholds. A record's quantities (weight, volume, potency) are compared as numbers
 beside that, never embedded. Vectors live in Qdrant, which also provides neighbor search.
 
-Read `README.md` for behavior and `docs/decisions.md` (D1 to D49) for why each piece is the way it is before
+Read `README.md` for behavior and `docs/decisions.md` (D1 to D50) for why each piece is the way it is before
 changing a design. Infer conventions from the existing code first.
 
 ## Code style: non-negotiable
@@ -91,7 +91,7 @@ changing a design. Infer conventions from the existing code first.
   binary. Keep `grpc.rs` free of decisions.
 - `crates/similarity-train`: fine-tuning (data, losses, schedule, training loop) and the `record-similarity-train`
   binary. The only crate that enables Burn's `autodiff` and `optim`; the server must never depend on it (D13).
-- `clients/ruby`: the Ruby client, the gem `record_similarity` (D49), with its own `Gemfile`, specs, and CI job. Its
+- `clients/ruby`: the Ruby client, the gem `record_similarity` (D50), with its own `Gemfile`, specs, and CI job. Its
   gRPC code is generated from the `.proto` in place and checked in (`lib/record_similarity/generated`, never edited by
   hand), and it decides nothing the server decides: it checks Ruby types and leaves every rule of judging (fields,
   required fields, units) to the server. It is Ruby because its callers are, and nothing the server runs needs it.

@@ -624,7 +624,7 @@ for quantity in response.quantities:
 
 The gem `record_similarity` in [`clients/ruby`](clients/ruby/README.md) makes every call of the API with plain Ruby
 values, and keeps the deadlines, retries, instrumentation, and trace propagation in one place. It is generated from
-the `.proto` and decides nothing the server decides (D49). Its README says how to install it from GitHub Packages
+the `.proto` and decides nothing the server decides (D50). Its README says how to install it from GitHub Packages
 and how to configure it, and has an example of every call, each of which `just ruby-integration` runs against a
 server.
 
@@ -3597,7 +3597,7 @@ data/
   amounts.cases.jsonl             what each amount written as text is read as or refused for, synthetic
   examples/                  sample records for the client
 docs/
-  decisions.md               why things are the way they are (D1 to D49)
+  decisions.md               why things are the way they are (D1 to D50)
   data-request-prompt.md     a brief for collecting labeled production data
   import-prompt.md           a brief for loading the real catalog into a running service
   feature-suggestions.md     features that could be added, built and not, the last twelve about production

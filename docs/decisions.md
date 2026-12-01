@@ -2704,7 +2704,6 @@ half is built it is a unit the table does not know, comparable only with its own
 refused above. A step in `tools/demo.py`. The Bruno requests for the service (`bruno/Quantities`, ten of them)
 were sent to a server by a Python client and not through Bruno's own.
 
-<<<<<<< HEAD
 ## D49. Why the Rust engines are slower was measured, on Linux and x86-64 too, and ONNX Runtime stays
 
 D34 recorded that Burn and candle were several times slower than ONNX Runtime and left it there. On 2026-11-24
@@ -2859,8 +2858,8 @@ should help most on batches, and it touches neither the kernel, nor the threadin
 with AVX-512. Twelve threads on the AMD machine. `load` on x86-64, which is the figure that sizes a server. The
 variable-length problem in tract. ONNX Runtime with its weight packing turned off, to confirm the first cause's
 second half. An issue for Burn about the three causes nobody has filed.
-=======
-## D49. A Ruby client lives beside the `.proto`, is generated from it, and decides nothing
+
+## D50. A Ruby client lives beside the `.proto`, is generated from it, and decides nothing
 
 The callers are Ruby. The owner's applications that will send edits and new products to this service are Ruby
 applications, and each of them would otherwise generate stubs from the `.proto`, build protobuf messages by hand,
@@ -2924,4 +2923,3 @@ request side of the stream instead, and the call ends when the server has answer
 number about the client was measured: its default deadlines (2 seconds for a call that embeds or writes and for
 `Describe`, 1 for the `Quantities` calls and the health check) are a guess, which the README's `just load` figures
 say is generous.
->>>>>>> 7755763 (Ruby client: checked against the real server, and documented (D49))

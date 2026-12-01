@@ -705,7 +705,7 @@ it "reports not live when the server cannot be reached within the deadline" do .
 **Files:**
 - Create: `spec/integration/server_spec.rb`, `clients/ruby/README.md`
 - Modify: `justfile` (recipe `ruby-integration`), root `README.md` ("From Ruby" under "Making requests", and a row
-  in "Project layout"), `CLAUDE.md` ("Workspace layout" and "Commands"), `docs/decisions.md` (D49),
+  in "Project layout"), `CLAUDE.md` ("Workspace layout" and "Commands"), `docs/decisions.md` (D50),
   `docs/plans/README.md` (a row for this plan)
 
 **Interfaces:**
@@ -744,7 +744,7 @@ it "reports not live when the server cannot be reached within the deadline" do .
   - `CLAUDE.md`: `clients/ruby` in "Workspace layout" (what it is, that it is generated from the `.proto`, that it
     decides nothing the server decides), and `just ruby-ci`, `just ruby-proto`, `just ruby-integration` in
     "Commands", with the rule that a change to the `.proto` runs `just ruby-proto` in the same commit.
-  - `docs/decisions.md`, D49: why a Ruby client lives in this repository (the callers are Ruby; the `.proto` is the
+  - `docs/decisions.md`, D50: why a Ruby client lives in this repository (the callers are Ruby; the `.proto` is the
     source of truth and the drift check keeps the two together), why the generated code is checked in (the published
     gem carries it, and a review of a `.proto` change shows what it does to the client), why the client retries and
     gRPC's own retries are off, and why it copies no rule of judging. Note that this is a second language in a
